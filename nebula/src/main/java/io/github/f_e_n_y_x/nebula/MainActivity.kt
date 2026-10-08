@@ -1,5 +1,6 @@
 package io.github.f_e_n_y_x.nebula
 
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.view.KeyEvent
@@ -27,6 +28,16 @@ class MainActivity : ComponentActivity() {
      * Only the link itself is taken from the intent; the UI validates it against the paired hosts.
      */
     private val playLinks = Channel<String>(Channel.CONFLATED)
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(newBase)
+        // A short TV (21:9 at a high density) is drawn on a 540 dp tall canvas; see TvCanvas. An
+        // activity override, so Compose, dialogs and popups all see the same density and sizes.
+        // ponytail: fixed at launch; a TV whose window size changes live keeps the first canvas.
+        io.github.f_e_n_y_x.nebula.ui.theme.TvCanvas.override(
+            io.github.f_e_n_y_x.nebula.ui.theme.isTelevision(newBase), newBase.resources.configuration,
+        )?.let { applyOverrideConfiguration(it) }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(

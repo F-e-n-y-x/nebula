@@ -75,7 +75,50 @@ data class FormFactor(
     val useRail get() = isTv || width != WidthClass.COMPACT
 }
 
-enum class WidthClass { COMPACT, MEDIUM, EXPANDED }
+enum class WidthClass {
+    COMPACT, MEDIUM, EXPANDED;
+
+    companion object {
+        /** Material window width classes: < 600 dp compact, < 840 dp medium, else expanded. */
+        fun of(widthDp: Int) = when {
+            widthDp >= 840 -> EXPANDED
+            widthDp >= 600 -> MEDIUM
+            else -> COMPACT
+        }
+    }
+}
+
+/**
+ * The TV screens are laid out on a canvas at least 540 dp tall (a 1080p TV at the standard 320 dpi).
+ * A TV whose density leaves it shorter, like a 21:9 panel at 1920×810 and 303 dpi (1014×428 dp),
+ * would clip the home's rows, the menus and every sheet. Nebula draws such a TV at a lower density
+ * instead: same physical size per dp as a normal TV of that height, and the extra width (1280 dp at
+ * 21:9) becomes more cards per row. Phones and tablets are never rescaled.
+ */
+object TvCanvas {
+    const val MIN_HEIGHT_DP = 540
+
+    /** The density to draw at, or null to keep [densityDpi]. [heightDp] is the window's height at [densityDpi]. */
+    fun densityDpi(isTv: Boolean, heightDp: Int, densityDpi: Int): Int? =
+        if (!isTv || heightDp <= 0 || heightDp >= MIN_HEIGHT_DP || densityDpi <= 0) null
+        // Rounded down, so the canvas is never shorter than MIN_HEIGHT_DP.
+        else densityDpi * heightDp / MIN_HEIGHT_DP
+
+    /**
+     * The configuration delta for a context (applyOverrideConfiguration), or null when [config]
+     * already fits. Only the density and the dp sizes change; everything else follows the system.
+     */
+    fun override(isTv: Boolean, config: Configuration): Configuration? {
+        val dpi = densityDpi(isTv, config.screenHeightDp, config.densityDpi) ?: return null
+        fun rescale(dp: Int) = dp * config.densityDpi / dpi
+        return Configuration().apply {
+            densityDpi = dpi
+            screenWidthDp = rescale(config.screenWidthDp)
+            screenHeightDp = rescale(config.screenHeightDp)
+            smallestScreenWidthDp = rescale(config.smallestScreenWidthDp)
+        }
+    }
+}
 
 /** Type + spacing scale. TV multiplies everything for viewing from a couch. */
 @Immutable
@@ -122,6 +165,10 @@ object Nebula {
     val reducedMotion: Boolean @Composable get() = LocalReducedMotion.current
 }
 
+/**
+ * TV by UI mode or the leanback feature. A touchscreen doesn't make a TV a tablet (some TV boxes,
+ * like LineageOS on a Raspberry Pi, report one), and neither does a short window.
+ */
 fun isTelevision(context: Context): Boolean {
     val ui = context.getSystemService(Context.UI_MODE_SERVICE) as UiModeManager
     return ui.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
@@ -135,11 +182,7 @@ fun NebulaTheme(content: @Composable () -> Unit) {
     val tv = remember { isTelevision(context) }
     val w = config.screenWidthDp
     val form = FormFactor(
-        width = when {
-            w >= 840 -> WidthClass.EXPANDED
-            w >= 600 -> WidthClass.MEDIUM
-            else -> WidthClass.COMPACT
-        },
+        width = WidthClass.of(w),
         isLandscape = config.orientation == Configuration.ORIENTATION_LANDSCAPE,
         isTv = tv,
         widthDp = w,

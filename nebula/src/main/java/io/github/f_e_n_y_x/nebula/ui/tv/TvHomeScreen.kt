@@ -224,7 +224,7 @@ private fun TvHero(ui: HomeUi, g: Game, onPlay: () -> Unit, onDetails: () -> Uni
         g.kind == GameKind.DESKTOP -> "Desktop"
         else -> "In your library"
     }
-    Column(Modifier.padding(horizontal = 48.dp).padding(top = 18.dp).widthIn(max = 560.dp)) {
+    Column(Modifier.padding(horizontal = 48.dp).padding(top = 18.dp).widthIn(max = 640.dp)) {
         Text(kicker.uppercase(), style = TvType.eyebrow, color = NebulaColors.accentText)
         Spacer(Modifier.height(8.dp))
         Box(Modifier.height(60.dp), contentAlignment = Alignment.CenterStart) {

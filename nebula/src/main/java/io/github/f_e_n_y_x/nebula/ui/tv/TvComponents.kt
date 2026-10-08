@@ -28,6 +28,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Border
@@ -176,17 +178,18 @@ fun TvKeyHint(key: String, action: String) {
 }
 
 /**
- * Pivot scrolling for a column of rows: the focused row settles near the top of the rows area, so the
- * next row always peeks in below it. Rows themselves keep [rowSpec] (the platform TV pivot).
+ * Pivot scrolling for a column of rows: the focused card settles [pivot] below the top of the rows
+ * area, which leaves its row's title (and the focus ring's growth) in view, so the next row always
+ * peeks in below it. Rows themselves keep [rowSpec] (the platform TV pivot).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun PivotRows(parentFraction: Float = 0.08f, content: @Composable (rowSpec: BringIntoViewSpec) -> Unit) {
+fun PivotRows(pivot: Dp = 40.dp, content: @Composable (rowSpec: BringIntoViewSpec) -> Unit) {
     val rowSpec = LocalBringIntoViewSpec.current
-    val spec = remember(parentFraction) {
+    val target = with(LocalDensity.current) { pivot.toPx() }
+    val spec = remember(target) {
         object : BringIntoViewSpec {
             override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
-                val target = parentFraction * containerSize
                 // Already fully visible and near the pivot: don't move.
                 if (offset >= 0 && offset + size <= containerSize && kotlin.math.abs(offset - target) < 8f) return 0f
                 return offset - target
