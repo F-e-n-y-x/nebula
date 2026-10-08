@@ -1579,7 +1579,7 @@ class MediaCodecDecoderRenderer(
                         val frameIntervalNs = 1_000_000_000L / fps
                         videoDecoder!!.releaseOutputBuffer(bufferIndex, hostCadenceClock.presentTimeNs(hostPtsUs, frameIntervalNs))
                     } else {
-                        videoDecoder!!.releaseOutputBuffer(bufferIndex, 0)
+                        videoDecoder!!.releaseOutputBuffer(bufferIndex, FramePacingController.immediateRenderTimeNs())
                     }
                 } else {
                     videoDecoder!!.releaseOutputBuffer(bufferIndex, System.nanoTime())
@@ -1702,7 +1702,7 @@ class MediaCodecDecoderRenderer(
                                 ) {
                                     // In max smoothness or cap FPS mode, we want to never drop frames
                                     // Use a PTS that will cause this frame to never be dropped
-                                    videoDecoder!!.releaseOutputBuffer(lastIndex, 0)
+                                    videoDecoder!!.releaseOutputBuffer(lastIndex, FramePacingController.immediateRenderTimeNs())
                                 } else {
                                     // Use a PTS that will cause this frame to be dropped if another comes in within
                                     // the same V-sync period

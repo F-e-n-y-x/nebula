@@ -31,6 +31,17 @@ class FramePacingController(
     companion object {
         private const val HOST_CADENCE_MAX_FUTURE_FRAMES = 3L
         private const val HOST_CADENCE_INVALID_LOG_INTERVAL_NS = 1_000_000_000L
+
+        /**
+         * Render-time for "show now, never drop". BufferQueue treats any stamp more than 1 s in the
+         * past as garbage (shown at once, never dropped), exactly like the literal 0 we used to pass.
+         * But Android 14's VideoRenderQualityTracker keeps desired-render-time deltas as int32: a 0
+         * next to real nanoTime stamps gives +/-uptime deltas that wrap, and on ROMs built with
+         * UBSan (e.g. LineageOS rpi5) is32pulldown's subtraction aborts the app. Staying near now
+         * keeps every delta tiny.
+         */
+        @JvmStatic
+        fun immediateRenderTimeNs(): Long = System.nanoTime() - 2_000_000_000L
     }
 
     interface Callbacks {
@@ -357,7 +368,9 @@ class FramePacingController(
                 } else {
                     calculatePresentationTime(currentTime, vsyncOffsetNs, presentationDeadlineNs)
                 }
-            videoDecoder?.releaseOutputBuffer(nextOutputBuffer, presentationTimeNs)
+            videoDecoder?.releaseOutputBuffer(
+                nextOutputBuffer, if (presentationTimeNs > 0) presentationTimeNs else immediateRenderTimeNs()
+            )
             if (presentStats != null || JitterMonitor.enabled) {
                 // presentationTimeNs==0 表示立即呈现 → 用 currentTime snap 近似 SurfaceFlinger 落点
                 val effectivePresentNs = if (presentationTimeNs > 0) presentationTimeNs
