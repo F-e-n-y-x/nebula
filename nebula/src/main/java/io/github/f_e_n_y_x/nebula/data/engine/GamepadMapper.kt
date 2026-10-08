@@ -116,6 +116,8 @@ class GamepadMapper(
             else -> return keyCode == KeyEvent.KEYCODE_BUTTON_L2 || keyCode == KeyEvent.KEYCODE_BUTTON_R2 ||
                 flagFor(keyCode, false) != null
         }
+        // The guide (PS / Xbox) button opens the stream menu; games rarely use it.
+        if (keyCode == KeyEvent.KEYCODE_BUTTON_MODE) { if (down) onMenu(); return true }
         // Resolve the key first: an unmapped key must not reserve a player slot.
         val flag = if (keyCode == KeyEvent.KEYCODE_BUTTON_L2 || keyCode == KeyEvent.KEYCODE_BUTTON_R2) 0
         else flagFor(keyCode, config().flipFaceButtons) ?: return false

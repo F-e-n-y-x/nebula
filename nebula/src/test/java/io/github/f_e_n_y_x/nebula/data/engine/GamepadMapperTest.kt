@@ -113,13 +113,24 @@ class GamepadMapperTest {
     private var hook: (Int, Boolean) -> Boolean = { _, _ -> false }
     private val mapper = GamepadMapper(
         input = { out },
-        onMenu = {},
+        onMenu = { menus++ },
         traitsOf = { devices[it] },
         axesOf = { GamepadAxes.forAxes(layouts[it] ?: emptySet()) },
         capabilities = { id, index -> caps(id, index) },
         attached = { devices.filter { (id, t) -> id !in unplugged && t.isController && t.hasSticks }.keys.sorted() },
         keyHook = { k, d -> hook(k, d) },
     )
+
+    private var menus = 0
+
+    @Test fun `guide button opens the menu and sends nothing to the PC`() {
+        pad(7, emptySet())
+        val before = out.states.size
+        assertTrue(mapper.onKey(7, android.view.KeyEvent.KEYCODE_BUTTON_MODE, android.view.KeyEvent.ACTION_DOWN, true))
+        assertTrue(mapper.onKey(7, android.view.KeyEvent.KEYCODE_BUTTON_MODE, android.view.KeyEvent.ACTION_UP, true))
+        assertEquals(1, menus)
+        assertEquals(before, out.states.size)
+    }
 
     private fun pad(id: Int, axes: Set<Int>, vendor: Int = 0x045e, product: Int = 0x0b13) {
         devices[id] = ControllerTraits(id, isVirtual = false, hasSticks = true, hasGamepadButtons = true, vendorId = vendor, productId = product)
