@@ -389,7 +389,7 @@ private fun PcKeyboardSection() {
     var kind by remember { mutableStateOf(if (prefs.prefs.all[StreamUiPrefs.KEYBOARD_KIND_KEY] == KeyboardKind.PHONE.id) KeyboardKind.PHONE else KeyboardKind.PC) }
     var textField by remember { mutableStateOf(TextFieldKeyboard.of(prefs.prefs.all[TextFieldKeyboard.KEY])) }
     var opacity by remember { mutableStateOf(io.github.f_e_n_y_x.nebula.settings.overlayOpacity(ctx)) }
-    var page by remember { mutableStateOf(kb.read().page) }
+    var style by remember { mutableStateOf(kb.style()) }
     Column(Modifier.widthIn(max = s.dp(720)), verticalArrangement = Arrangement.spacedBy(s.dp(14))) {
         SectionTitle("PC keyboard")
         Setting("The keyboard gesture opens", "Three-finger tap, the float ball and the mouse bar's keyboard button. Both stay in the stream menu.") {
@@ -401,8 +401,11 @@ private fun PcKeyboardSection() {
         ) {
             Segmented(TextFieldKeyboard.entries.map { it.label to it }, textField) { k -> textField = k; prefs.put(TextFieldKeyboard.KEY, k.id) }
         }
-        Setting("Layout", "Keys is a full compact PC keyboard; Nav, Numpad and Mini are smaller pages. Switch any time from the keyboard's bar.") {
-            Segmented(io.github.f_e_n_y_x.nebula.input.KeyboardPage.entries.map { it.label to it.name }, page) { p -> page = p; kb.setPage(p) }
+        Setting(
+            "Style",
+            "Full sits along the bottom of the screen. Floating is the same keyboard in a window you can move and resize. Mini is a small window with letters, a 123 page and an Fn page, for one thumb. Switch any time from the keyboard's bar.",
+        ) {
+            Segmented(io.github.f_e_n_y_x.nebula.input.KeyboardStyle.entries.map { it.label to it }, style) { st -> style = st; kb.setStyle(st) }
         }
         Setting("Overlay transparency", "How see-through the PC keyboard, on-screen controls, mouse bar and float ball are. Also in the stream menu.") {
             SliderField(
@@ -412,6 +415,7 @@ private fun PcKeyboardSection() {
         }
         NebulaButton("Reset keyboard size and position", onClick = { kb.resetPlacement() }, style = ButtonStyle.Secondary)
         Text("Tap Ctrl, Shift, Alt or Win for the next key only; tap again to lock it, a third time to release.", style = Nebula.type.label, color = NebulaColors.textMuted)
+        Text("With a controller: D-pad or left stick to move, A to press, B to close, X Backspace, Y Space, Start Enter, LB / RB to change page, L3 Shift. A TV remote's D-pad and OK work too.", style = Nebula.type.label, color = NebulaColors.textMuted)
     }
 }
 

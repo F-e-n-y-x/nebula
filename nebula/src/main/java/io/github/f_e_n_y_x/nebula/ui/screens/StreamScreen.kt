@@ -8,6 +8,7 @@ import android.hardware.input.InputManager
 import android.os.Build
 import android.os.SystemClock
 import android.view.InputDevice
+import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.SurfaceHolder
@@ -99,6 +100,7 @@ import io.github.f_e_n_y_x.nebula.domain.model.StreamState
 import io.github.f_e_n_y_x.nebula.domain.model.StreamStats
 import io.github.f_e_n_y_x.nebula.input.GestureCallbacks
 import io.github.f_e_n_y_x.nebula.input.MouseInput
+import io.github.f_e_n_y_x.nebula.input.PcKeyboardPad
 import io.github.f_e_n_y_x.nebula.input.RemoteInput
 import io.github.f_e_n_y_x.nebula.input.StreamInputView
 import io.github.f_e_n_y_x.nebula.input.TrackingInput
@@ -356,7 +358,11 @@ fun StreamScreen(container: AppContainer, nav: Navigator, hostId: String, gameId
     val openKeyboard: () -> Unit = {
         if (uiNow.keyboardKind == KeyboardKind.PHONE) inputView?.toggleKeyboard() else pcKeyboard = !pcKeyboard
     }
-    val sink = remember(remote) { StreamKeySink(remote, pad, { uiNow }, keyboardOpen = { pcKeyboardNow }, onMenu = { menu = true }) }
+    // While the PC keyboard is open it takes the pads and the remote's D-pad (see StreamKeySink).
+    val keyboardPad = remember { mutableStateOf<PcKeyboardPad?>(null) }
+    val sink = remember(remote) { StreamKeySink(remote, pad, { uiNow }, keyboardPad = { keyboardPad.value }, onMenu = { menu = true }) }
+    // Opening it lets go of whatever the pads held in the game, so nothing stays pressed.
+    LaunchedEffect(pcKeyboard) { if (pcKeyboard) pad.releaseAll() }
 
     // A PC text field this device tapped took focus (remote text context): open the keyboard
     // chosen in Settings, and close it again when the field loses focus. Only what Nebula opened
@@ -592,7 +598,7 @@ fun StreamScreen(container: AppContainer, nav: Navigator, hostId: String, gameId
             }
         }
         StreamMicIndicator(hostLink, visible = overlaysOn && !pcKeyboard, prefs = prefs)
-        if (overlaysOn && pcKeyboard) PcKeyboardOverlay(remote, onClose = { pcKeyboard = false })
+        if (overlaysOn && pcKeyboard) PcKeyboardOverlay(remote, onPad = { keyboardPad.value = it }, onClose = { pcKeyboard = false })
         // The PC's text field wants typing but a keyboard would cover the on-screen controls.
         if (overlaysOn && typeChip && textField != null && !pcKeyboard && imeBottom <= 0f && uiNow.textFieldKeyboard != TextFieldKeyboard.OFF) {
             TypeChip(
@@ -764,16 +770,20 @@ private class StreamKeySink(
     private val remote: () -> RemoteInput?,
     private val pad: GamepadMapper,
     private val ui: () -> StreamUiPrefs,
-    private val keyboardOpen: () -> Boolean,
+    private val keyboardPad: () -> PcKeyboardPad?,
     private val onMenu: () -> Unit,
 ) : StreamInputSink {
     private var lastMenuKeyUp = 0L
 
     override fun onKey(event: KeyEvent): Boolean {
-        // With the PC keyboard open, a TV remote's D-pad moves between its keys instead of reaching the PC.
-        if (keyboardOpen() && event.keyCode in DPAD_KEYS && !event.isFromSource(InputDevice.SOURCE_GAMEPAD) &&
-            event.device?.keyboardType != InputDevice.KEYBOARD_TYPE_ALPHABETIC
-        ) return false
+        val kb = keyboardPad()
+        if (kb != null && keyboardTakes(event, pad.handles(event))) {
+            return when (event.action) {
+                KeyEvent.ACTION_DOWN -> kb.onButton(event.keyCode, true, event.repeatCount)
+                KeyEvent.ACTION_UP -> kb.onButton(event.keyCode, false)
+                else -> true
+            }
+        }
         if (pad.onKey(event)) return true
         val fromMouse = event.isFromSource(InputDevice.SOURCE_MOUSE)
         if (event.keyCode == KeyEvent.KEYCODE_BACK || event.keyCode == KeyEvent.KEYCODE_FORWARD) {
@@ -795,16 +805,44 @@ private class StreamKeySink(
         return remote()?.key(event) == true
     }
 
-    override fun onMotion(event: MotionEvent): Boolean = !event.isMouse() && pad.onMotion(event)
+    override fun onMotion(event: MotionEvent): Boolean {
+        if (event.isMouse()) return false
+        val kb = keyboardPad()
+        // The open keyboard takes the sticks and hat too; nothing moves in the game meanwhile.
+        if (kb != null && event.isFromSource(InputDevice.SOURCE_JOYSTICK)) {
+            if (event.action == MotionEvent.ACTION_MOVE) {
+                kb.onAxes(event.getAxisValue(MotionEvent.AXIS_X), event.getAxisValue(MotionEvent.AXIS_Y), event.getAxisValue(MotionEvent.AXIS_HAT_X), event.getAxisValue(MotionEvent.AXIS_HAT_Y))
+            }
+            return true
+        }
+        return pad.onMotion(event)
+    }
 
     private companion object {
         const val DOUBLE_PRESS_MS = 400L
-        val DPAD_KEYS = setOf(
-            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER,
-        )
     }
 }
+
+/**
+ * Whether the open PC keyboard takes [event]: every pad button but the guide button (it still opens
+ * the stream menu), and a remote's D-pad, OK and Back. A real keyboard's arrows and Enter (an
+ * alphabetic one) still reach the PC; injected keys (device -1, phone remote apps, adb) count as a remote.
+ */
+internal fun keyboardTakes(event: KeyEvent, fromPad: Boolean): Boolean =
+    keyboardTakes(event.keyCode, fromPad, event.isFromSource(InputDevice.SOURCE_MOUSE),
+        event.deviceId == KeyCharacterMap.VIRTUAL_KEYBOARD || event.device?.keyboardType != InputDevice.KEYBOARD_TYPE_ALPHABETIC)
+
+internal fun keyboardTakes(keyCode: Int, fromPad: Boolean, fromMouse: Boolean, remoteLike: Boolean): Boolean = when {
+    keyCode == KeyEvent.KEYCODE_BUTTON_MODE -> false
+    fromPad -> true
+    fromMouse -> false
+    else -> remoteLike && keyCode in REMOTE_KEYS
+}
+
+private val REMOTE_KEYS = setOf(
+    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
+    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_BACK,
+)
 
 /**
  * V+'s quick float ball: tap / double tap / long press run the actions chosen in Settings. Drag it
