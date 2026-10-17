@@ -31,10 +31,11 @@ data class KeyboardWindow(val x: Float, val y: Float, val widthDp: Float, val he
 class KeyboardSettings(context: Context) {
     val prefs: SharedPreferences = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
-    fun read(): KeyboardConfig {
+    /** [portrait]: the mini window keeps a separate spot and size in portrait (its keys sit in more rows there). */
+    fun read(portrait: Boolean = false): KeyboardConfig {
         val style = style()
         val page = KeyboardPage.entries.firstOrNull { it.name == prefs.getString(KEY_PAGE, null) }?.takeIf { it in style.pages } ?: style.pages.first()
-        val w = windowKey(style)
+        val w = windowKey(style, portrait)
         return KeyboardConfig(
             opacity = prefs.getInt(KEY_OPACITY, 10).coerceIn(1, 10),
             heightPx = prefs.getInt(KEY_HEIGHT, -1),
@@ -52,19 +53,20 @@ class KeyboardSettings(context: Context) {
 
     fun setStyle(style: KeyboardStyle) = prefs.edit().putString(KEY_STYLE, style.name).putBoolean(KEY_IS_MINI, style == KeyboardStyle.MINI).apply()
 
-    fun setWindow(style: KeyboardStyle, w: KeyboardWindow) {
-        val k = windowKey(style)
+    fun setWindow(style: KeyboardStyle, w: KeyboardWindow, portrait: Boolean = false) {
+        val k = windowKey(style, portrait)
         prefs.edit().putFloat("${k}_x", w.x.coerceIn(0f, 1f)).putFloat("${k}_y", w.y.coerceIn(0f, 1f)).putFloat("${k}_w", w.widthDp).putFloat("${k}_h", w.heightDp).apply()
     }
 
-    private fun windowKey(style: KeyboardStyle) = "nebula_keyboard_${style.name.lowercase()}"
+    private fun windowKey(style: KeyboardStyle, portrait: Boolean = false) =
+        "nebula_keyboard_${style.name.lowercase()}" + if (portrait && style == KeyboardStyle.MINI) "_portrait" else ""
 
     fun setOpacity(v: Int) = prefs.edit().putInt(KEY_OPACITY, v.coerceIn(1, 10)).apply()
     fun setHeight(px: Int) = prefs.edit().putInt(KEY_HEIGHT, px).apply()
     fun setPage(page: KeyboardPage) = prefs.edit().putString(KEY_PAGE, page.name).apply()
     fun resetPlacement() = prefs.edit().apply {
         remove(KEY_X); remove(KEY_Y); remove(KEY_HEIGHT)
-        KeyboardStyle.entries.forEach { st -> listOf("x", "y", "w", "h").forEach { remove("${windowKey(st)}_$it") } }
+        KeyboardStyle.entries.forEach { st -> listOf(false, true).forEach { p -> listOf("x", "y", "w", "h").forEach { remove("${windowKey(st, p)}_$it") } } }
     }.apply()
 
     fun changes(): Flow<String?> = callbackFlow {

@@ -41,6 +41,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -48,7 +49,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusTarget
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -90,14 +96,20 @@ import kotlin.math.roundToInt
  * caller routes their buttons to the [PcKeyboardPad] while the keyboard is open.
  */
 @Composable
-fun PcKeyboardOverlay(remote: () -> RemoteInput?, onPad: (PcKeyboardPad?) -> Unit = {}, onClose: () -> Unit) {
+fun PcKeyboardOverlay(
+    remote: () -> RemoteInput?,
+    onPad: (PcKeyboardPad?) -> Unit = {},
+    flipFaceButtons: () -> Boolean = { false },
+    onClose: () -> Unit,
+) {
     val ctx = LocalContext.current
+    val form = Nebula.form
+    val portrait = !form.isLandscape
     val settings = remember { KeyboardSettings(ctx) }
     val tick by settings.changes().collectAsState(initial = null)
-    val cfg = remember(tick) { settings.read() }
+    val cfg = remember(tick, portrait) { settings.read(portrait) }
     val cfgNow by rememberUpdatedState(cfg)
     val onCloseNow by rememberUpdatedState(onClose)
-    val form = Nebula.form
     val model = remember { PcKeyboardModel(remote) }
     val pad = remember {
         PcKeyboardPad(
@@ -105,6 +117,7 @@ fun PcKeyboardOverlay(remote: () -> RemoteInput?, onPad: (PcKeyboardPad?) -> Uni
             onClose = { onCloseNow() },
             onPage = { d -> val p = cfgNow.style.pages; settings.setPage(p[(p.indexOf(cfgNow.page) + d).mod(p.size)]) },
             padUsed = form.isTv || GamepadMapper.physicalControllerPresent(),
+            flipFaceButtons = flipFaceButtons,
         )
     }
     // Back (a TV remote's, the system gesture) closes the keyboard before it reaches the stream menu.
@@ -123,13 +136,23 @@ fun PcKeyboardOverlay(remote: () -> RemoteInput?, onPad: (PcKeyboardPad?) -> Uni
     val focus by pad.focus.collectAsState()
     val padActive by pad.active.collectAsState()
     val mods by model.mods.collectAsState()
+    // Keep focus in the window while the keyboard is up. With nothing focused, Android uses a
+    // D-pad press that leaves touch mode to focus something and drops it, so a controller's first
+    // press on a touch phone would not move the keyboard's focus.
+    val holder = remember { FocusRequester() }
+    LaunchedEffect(Unit) { holder.requestFocus() }
     val style = cfg.style
     val page = cfg.page
-    val rows = PcLayouts.rows(page)
+    val narrow = style == KeyboardStyle.MINI && portrait
+    val rows = PcLayouts.rows(page, narrow)
     val s = Nebula.scale
     val density = LocalDensity.current
 
-    BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding().testTag("pc-keyboard")) {
+    // Where the bar and its buttons sit (x in root px), so up / down from the keys lands on the button really above.
+    var barSpan by remember { mutableStateOf(0f to 0f) }
+    val chipX = remember { mutableStateMapOf<Int, Float>() }
+
+    BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding().testTag("pc-keyboard").focusRequester(holder).focusTarget()) {
         val screenH = with(density) { maxHeight.toPx() }
         // Resizing: the docked keyboard changes its height; a window grows or shrinks from its top-left corner.
         var resize: (Float) -> Unit = {}
@@ -148,7 +171,13 @@ fun PcKeyboardOverlay(remote: () -> RemoteInput?, onPad: (PcKeyboardPad?) -> Uni
             }
             add(BarItem("✕", "Close the keyboard") { onCloseNow() })
         }
-        val targets = listOf(bar.mapNotNull { b -> b.run?.let { PadTarget(1f, run = it) } }) + rows.map { r -> r.map { PadTarget(it.width, it) } }
+        val (barLeft, barWidth) = barSpan
+        val barTargets = bar.mapNotNull { it.run }.mapIndexed { i, run ->
+            PadTarget(1f, x = chipX[i]?.takeIf { barWidth > 0f }?.let { (it - barLeft) / barWidth }, run = run)
+        }
+        val targets = listOf(barTargets) + rows.map { r -> r.map { PadTarget(it.width, it) } }
+        val onBarPlaced: (Float, Float) -> Unit = { l, w -> barSpan = l to w }
+        val onChipPlaced: (Int, Float) -> Unit = { i, x -> if (chipX[i] != x) chipX[i] = x }
         SideEffect { pad.rows = targets }
         val focusAt: (Int, Int) -> Boolean = { r, c -> padActive && focus == r to c }
         val shape = RoundedCornerShape(s.dp(16))
@@ -167,7 +196,7 @@ fun PcKeyboardOverlay(remote: () -> RemoteInput?, onPad: (PcKeyboardPad?) -> Uni
                 else -> minOf(maxWidth, s.dp(1100))
             }
             Column(Modifier.align(if (small) Alignment.BottomEnd else Alignment.BottomCenter).widthIn(max = maxW).fillMaxWidth().then(frame)) {
-                ToolBar(bar, focusAt)
+                ToolBar(bar, focusAt, onBarPlaced, onChipPlaced)
                 Spacer(Modifier.height(s.dp(4)))
                 Keys(rows, mods, model, focusAt, Modifier.fillMaxWidth().height(with(density) { heightPx.toDp() }))
             }
@@ -177,25 +206,26 @@ fun PcKeyboardOverlay(remote: () -> RemoteInput?, onPad: (PcKeyboardPad?) -> Uni
             val mini = style == KeyboardStyle.MINI
             val minW = minOf(s.dp(if (mini) 240 else 300), bw)
             val minH = minOf(s.dp(if (mini) 150 else 180), bh)
-            val defW = if (mini) s.dp(340) else if (bw < 600.dp) bw else minOf(bw * 0.66f, s.dp(780))
-            val defH = minOf(s.dp(if (mini) 212 else 268), bh * 0.62f)
-            var w by remember(style) { mutableStateOf(cfg.window?.widthDp?.takeIf { it > 0f }?.dp ?: defW) }
-            var h by remember(style) { mutableStateOf(cfg.window?.heightDp?.takeIf { it > 0f }?.dp ?: defH) }
+            // Portrait mini: the screen's width and a fifth key row, so every key stays readable and about 40 dp to tap.
+            val defW = if (narrow) bw else if (mini) s.dp(340) else if (bw < 600.dp) bw else minOf(bw * 0.66f, s.dp(780))
+            val defH = minOf(s.dp(if (narrow) 300 else if (mini) 212 else 268), bh * 0.62f)
+            var w by remember(style, portrait) { mutableStateOf(cfg.window?.widthDp?.takeIf { it > 0f }?.dp ?: defW) }
+            var h by remember(style, portrait) { mutableStateOf(cfg.window?.heightDp?.takeIf { it > 0f }?.dp ?: defH) }
             // Spot as a share of the free space, so it stays on screen through rotation and resizing.
-            var fx by remember(style) { mutableFloatStateOf(cfg.window?.x ?: if (mini) 1f else 0.5f) }
-            var fy by remember(style) { mutableFloatStateOf(cfg.window?.y ?: 1f) }
+            var fx by remember(style, portrait) { mutableFloatStateOf(cfg.window?.x ?: if (mini) 1f else 0.5f) }
+            var fy by remember(style, portrait) { mutableFloatStateOf(cfg.window?.y ?: 1f) }
             val ww = w.fitIn(minW, bw)
             val wh = h.fitIn(minH, bh)
             val freeX = with(density) { (bw - ww).toPx() }
             val freeY = with(density) { (bh - wh).toPx() }
-            val save = { settings.setWindow(style, KeyboardWindow(fx, fy, w.fitIn(minW, bw).value, h.fitIn(minH, bh).value)) }
+            val save = { settings.setWindow(style, KeyboardWindow(fx, fy, w.fitIn(minW, bw).value, h.fitIn(minH, bh).value), portrait) }
             resize = { f -> w = (w.fitIn(minW, bw) * f).fitIn(minW, bw); h = (h.fitIn(minH, bh) * f).fitIn(minH, bh); save() }
             Column(
                 Modifier.offset { IntOffset((fx * freeX).roundToInt(), (fy * freeY).roundToInt()) }
                     .width(ww).height(wh).then(frame),
             ) {
                 ToolBar(
-                    bar, focusAt,
+                    bar, focusAt, onBarPlaced, onChipPlaced,
                     onMove = { dx, dy ->
                         val fX = with(density) { (bw - w.fitIn(minW, bw)).toPx() }
                         val fY = with(density) { (bh - h.fitIn(minH, bh)).toPx() }
@@ -233,12 +263,17 @@ private class BarItem(val label: String, val description: String? = null, val se
 private fun ToolBar(
     items: List<BarItem>,
     focusAt: (Int, Int) -> Boolean,
+    onPlaced: (left: Float, width: Float) -> Unit,
+    onChipPlaced: (col: Int, centreX: Float) -> Unit,
     onMove: ((Float, Float) -> Unit)? = null,
     onResize: ((Float, Float) -> Unit)? = null,
     onGestureEnd: () -> Unit = {},
 ) {
     val s = Nebula.scale
-    Row(Modifier.fillMaxWidth().height(s.dp(40)), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier.fillMaxWidth().height(s.dp(40)).onGloballyPositioned { onPlaced(it.positionInRoot().x, it.size.width.toFloat()) },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         if (onMove != null) DragHandle(Icons.Rounded.DragIndicator, "Move the keyboard", onMove, onGestureEnd)
         Row(
             Modifier.weight(1f).horizontalScroll(rememberScrollState()),
@@ -251,14 +286,16 @@ private fun ToolBar(
                 if (run == null) {
                     Text(item.label, style = Nebula.type.label, color = NebulaColors.textSecondary, modifier = Modifier.width(s.dp(44)), textAlign = TextAlign.Center)
                 } else {
-                    BarChip(item, focused = focusAt(0, col++), onClick = run)
+                    val c = col++
+                    BarChip(item, focused = focusAt(0, c), onPlaced = { onChipPlaced(c, it) }, onClick = run)
                 }
             }
         }
         // Close (the last item) never scrolls out of a narrow bar.
         val close = items.last()
         Spacer(Modifier.width(s.dp(4)))
-        BarChip(close, focused = focusAt(0, items.count { it.run != null } - 1), onClick = close.run ?: {})
+        val closeCol = items.count { it.run != null } - 1
+        BarChip(close, focused = focusAt(0, closeCol), onPlaced = { onChipPlaced(closeCol, it) }, onClick = close.run ?: {})
         if (onResize != null) DragHandle(Icons.Rounded.OpenInFull, "Resize the keyboard", onResize, onGestureEnd)
     }
 }
@@ -278,7 +315,7 @@ private fun DragHandle(icon: ImageVector, description: String, onDrag: (Float, F
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun BarChip(item: BarItem, focused: Boolean, onClick: () -> Unit) {
+private fun BarChip(item: BarItem, focused: Boolean, onPlaced: (centreX: Float) -> Unit, onClick: () -> Unit) {
     val s = Nebula.scale
     val shape = RoundedCornerShape(s.dp(8))
     // A pad focusing a chip scrolled out of a narrow bar brings it into view.
@@ -286,6 +323,7 @@ private fun BarChip(item: BarItem, focused: Boolean, onClick: () -> Unit) {
     LaunchedEffect(focused) { if (focused) bring.bringIntoView() }
     Row(
         Modifier.bringIntoViewRequester(bring).height(s.dp(34)).widthIn(min = s.dp(34))
+            .onGloballyPositioned { onPlaced(it.positionInRoot().x + it.size.width / 2f) }
             .semantics { if (item.description != null) contentDescription = item.description }
             // The pad / remote focus is drawn here; Compose focus would show a second ring.
             .focusProperties { canFocus = false }

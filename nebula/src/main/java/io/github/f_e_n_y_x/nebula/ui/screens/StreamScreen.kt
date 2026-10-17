@@ -598,7 +598,7 @@ fun StreamScreen(container: AppContainer, nav: Navigator, hostId: String, gameId
             }
         }
         StreamMicIndicator(hostLink, visible = overlaysOn && !pcKeyboard, prefs = prefs)
-        if (overlaysOn && pcKeyboard) PcKeyboardOverlay(remote, onPad = { keyboardPad.value = it }, onClose = { pcKeyboard = false })
+        if (overlaysOn && pcKeyboard) PcKeyboardOverlay(remote, onPad = { keyboardPad.value = it }, flipFaceButtons = { uiNow.gamepad.flipFaceButtons }, onClose = { pcKeyboard = false })
         // The PC's text field wants typing but a keyboard would cover the on-screen controls.
         if (overlaysOn && typeChip && textField != null && !pcKeyboard && imeBottom <= 0f && uiNow.textFieldKeyboard != TextFieldKeyboard.OFF) {
             TypeChip(

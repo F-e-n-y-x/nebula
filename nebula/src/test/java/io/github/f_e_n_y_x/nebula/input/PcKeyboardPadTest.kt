@@ -41,7 +41,7 @@ class PcKeyboardPadTest {
 
     @Test
     fun `left and right wrap around the row`() {
-        val w = listOf(listOf(1f, 1f, 1f))
+        val w = listOf(listOf(1f, 1f, 1f)).map(::rowCentres)
         assertEquals(0 to 2, moveFocus(w, 0, 0, Dir.LEFT))
         assertEquals(0 to 0, moveFocus(w, 0, 2, Dir.RIGHT))
         assertEquals(0 to 1, moveFocus(w, 0, 0, Dir.RIGHT))
@@ -50,7 +50,7 @@ class PcKeyboardPadTest {
     @Test
     fun `up and down keep the horizontal spot and wrap`() {
         // A wide key over narrow ones, like Space over letters.
-        val w = listOf(listOf(1f, 1f, 1f, 1f), listOf(1f, 2f, 1f))
+        val w = listOf(listOf(1f, 1f, 1f, 1f), listOf(1f, 2f, 1f)).map(::rowCentres)
         assertEquals(1 to 1, moveFocus(w, 0, 1, Dir.DOWN)) // under the 2nd of 4 is the wide key
         assertEquals(1 to 2, moveFocus(w, 0, 3, Dir.DOWN))
         assertEquals(0 to 0, moveFocus(w, 1, 0, Dir.UP))
@@ -60,7 +60,7 @@ class PcKeyboardPadTest {
 
     @Test
     fun `real layouts move from Enter down to the arrows`() {
-        val rows = PcLayouts.abc.map { r -> r.map { it.width } }
+        val rows = PcLayouts.abc.map { r -> rowCentres(r.map { it.width }) }
         val enter = PcLayouts.abc[2].indexOfFirst { it.vk == 0x0D }
         val (r, c) = moveFocus(rows, 2, enter, Dir.DOWN)
         assertEquals(3, r)
@@ -92,6 +92,53 @@ class PcKeyboardPadTest {
         assertEquals(2 to 1, kb.focus.value)
     }
 
+    @Test
+    fun `up and down between the bar and the keys use where the bar buttons really are`() {
+        // A narrow style button on the left, wide page tabs, close pinned far right (measured shares).
+        kb.rows = listOf(listOf(PadTarget(1f, x = 0.05f) {}, PadTarget(1f, x = 0.18f) {}, PadTarget(1f, x = 0.4f) {}, PadTarget(1f, x = 0.95f) {})) +
+            PcLayouts.abc.map { r -> r.map { PadTarget(it.width, it) } }
+        kb.focus.value = 1 to 9 // P, far right
+        kb.onButton(KeyEvent.KEYCODE_DPAD_UP, true)
+        assertEquals(0 to 3, kb.focus.value) // close
+        kb.focus.value = 1 to 4 // T, centre 0.45
+        kb.onButton(KeyEvent.KEYCODE_DPAD_UP, true)
+        assertEquals(0 to 2, kb.focus.value) // the tab at 0.4 (four equal slots would give slot 1)
+        kb.focus.value = 0 to 3
+        kb.onButton(KeyEvent.KEYCODE_DPAD_DOWN, true)
+        assertEquals(1 to 9, kb.focus.value) // under close is P
+        kb.focus.value = 0 to 1
+        kb.onButton(KeyEvent.KEYCODE_DPAD_DOWN, true)
+        assertEquals(1 to 1, kb.focus.value) // under 0.18 is W (0.15)
+    }
+
+    @Test
+    fun `unmeasured bar buttons fall back to their share of the row`() {
+        assertEquals(listOf(0.25f, 0.75f), rowCentres(listOf(1f, 1f)))
+        assertEquals(listOf(0.125f, 0.5f, 0.875f), rowCentres(listOf(1f, 2f, 1f)))
+    }
+
+    @Test
+    fun `the first D-pad press on a touch phone moves focus and shows the ring`() {
+        val touch = PcKeyboardPad(model, onClose = {}, onPage = {}, padUsed = false).apply { rows = kb.rows }
+        assertFalse(touch.active.value)
+        touch.onButton(KeyEvent.KEYCODE_DPAD_DOWN, true)
+        assertEquals(2 to 0, touch.focus.value)
+        assertTrue(touch.active.value)
+    }
+
+    @Test
+    fun `mini keys in portrait split the bottom row and keep every key`() {
+        for (page in KeyboardStyle.MINI.pages) {
+            val wide = PcLayouts.rows(page)
+            val narrow = PcLayouts.rows(page, narrow = true)
+            assertEquals(wide.size + 1, narrow.size)
+            assertEquals(wide.flatten().map { it.vk }.sorted(), narrow.flatten().map { it.vk }.sorted())
+            // No row is more than 10 key units wide, so no key is narrower than a letter.
+            assertTrue(narrow.all { r -> r.sumOf { it.width.toDouble() } <= 10.0 })
+        }
+        assertEquals(PcLayouts.full, PcLayouts.rows(KeyboardPage.FULL, narrow = true))
+    }
+
     // ---- Pad mapping ----
 
     @Test
@@ -121,6 +168,31 @@ class PcKeyboardPadTest {
         press(KeyEvent.KEYCODE_BUTTON_Y)
         press(KeyEvent.KEYCODE_BUTTON_START)
         assertEquals(listOf("8↓0", "8↑0", "20↓0", "20↑0", "d↓0", "d↑0"), log.keys)
+    }
+
+    @Test
+    fun `Nintendo layout swaps A with B and X with Y, not the remote's OK and Back`() {
+        var flip = true
+        val nin = PcKeyboardPad(model, onClose = { closed++ }, onPage = {}, flipFaceButtons = { flip }).apply { rows = kb.rows }
+        nin.onButton(KeyEvent.KEYCODE_BUTTON_B, true) // B (right) presses, like A on Xbox
+        nin.onButton(KeyEvent.KEYCODE_BUTTON_B, false)
+        nin.onButton(KeyEvent.KEYCODE_BUTTON_Y, true) // Y (left) is Backspace
+        nin.onButton(KeyEvent.KEYCODE_BUTTON_Y, false)
+        nin.onButton(KeyEvent.KEYCODE_BUTTON_X, true) // X (top) is Space
+        nin.onButton(KeyEvent.KEYCODE_BUTTON_X, false)
+        assertEquals(listOf("51↓0", "51↑0", "8↓0", "8↑0", "20↓0", "20↑0"), log.keys)
+        nin.onButton(KeyEvent.KEYCODE_BUTTON_A, true)
+        nin.onButton(KeyEvent.KEYCODE_BUTTON_A, false)
+        assertEquals(1, closed) // A closes
+        nin.onButton(KeyEvent.KEYCODE_DPAD_CENTER, true)
+        nin.onButton(KeyEvent.KEYCODE_DPAD_CENTER, false)
+        nin.onButton(KeyEvent.KEYCODE_BACK, false)
+        assertEquals(8, log.keys.size) // OK still presses
+        assertEquals(2, closed) // Back still closes
+        flip = false // the setting is read live
+        nin.onButton(KeyEvent.KEYCODE_BUTTON_A, true)
+        nin.onButton(KeyEvent.KEYCODE_BUTTON_A, false)
+        assertEquals(10, log.keys.size)
     }
 
     @Test

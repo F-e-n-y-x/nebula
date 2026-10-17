@@ -155,6 +155,11 @@ object PcLayouts {
         PcKey(0x1B, "Esc"), PcKey(0x09, "Tab"), PcKey(VK_LCTRL, "Ctrl"), PcKey(VK_LALT, "Alt"), PcKey(VK_LWIN, "Win"),
         PcKey(0x20, "Space", width = 2f), PcKey(0x25, "←"), PcKey(0x26, "↑"), PcKey(0x28, "↓"), PcKey(0x27, "→"),
     )
+    /** The same keys in two rows, for a narrow (portrait) window: every key stays wide enough to read and tap. */
+    private val miniBottomNarrow = listOf(
+        listOf(PcKey(0x1B, "Esc"), PcKey(0x09, "Tab"), PcKey(VK_LCTRL, "Ctrl"), PcKey(VK_LALT, "Alt"), PcKey(VK_LWIN, "Win")),
+        listOf(PcKey(0x20, "Space", width = 4f), PcKey(0x25, "←"), PcKey(0x26, "↑"), PcKey(0x28, "↓"), PcKey(0x27, "→")),
+    )
     private val shift = PcKey(VK_LSHIFT, "Shift", width = 1.5f)
     private val enter = PcKey(0x0D, "Enter", width = 1.5f)
     private val backspace = PcKey(0x08, "⌫")
@@ -186,37 +191,48 @@ object PcLayouts {
         miniBottom,
     )
 
-    fun rows(page: KeyboardPage) = when (page) {
+    /** [narrow]: the mini pages split their bottom row in two (a portrait window). */
+    fun rows(page: KeyboardPage, narrow: Boolean = false): List<List<PcKey>> = when (page) {
         KeyboardPage.FULL -> full
         KeyboardPage.NAV -> nav
         KeyboardPage.NUM -> num
         KeyboardPage.ABC -> abc
         KeyboardPage.SYM -> sym
         KeyboardPage.FN -> fn
-    }
+    }.let { if (narrow && it.last() === miniBottom) it.dropLast(1) + miniBottomNarrow else it }
 }
 
 enum class Dir { UP, DOWN, LEFT, RIGHT }
 
-/** A spot a pad or remote can focus: a [key], or a button of the keyboard's bar ([run]). */
-class PadTarget(val width: Float, val key: PcKey? = null, val run: (() -> Unit)? = null)
+/**
+ * A spot a pad or remote can focus: a [key], or a button of the keyboard's bar ([run]). [x] is its
+ * measured horizontal centre as a share (0..1) of the keyboard's width; null = worked out from the
+ * widths of its row (keys fill their row, so that is where they are).
+ */
+class PadTarget(val width: Float, val key: PcKey? = null, val x: Float? = null, val run: (() -> Unit)? = null)
+
+/** Horizontal centres of cells laid side by side with [widths], as a share (0..1) of the row. */
+fun rowCentres(widths: List<Float>): List<Float> {
+    val total = widths.sum()
+    var left = 0f
+    return widths.map { w -> ((left + w / 2f) / total).also { left += w } }
+}
 
 /**
- * Moves focus over rows of cells of different widths. Left/right step along the row, up/down go to
- * the cell nearest the same horizontal spot; every move wraps around.
+ * Moves focus over rows of cells whose horizontal [centres] (0..1) are known. Left/right step along
+ * the row, up/down go to the cell nearest the same horizontal spot; every move wraps around.
  */
-fun moveFocus(widths: List<List<Float>>, row: Int, col: Int, dir: Dir): Pair<Int, Int> {
-    if (widths.isEmpty()) return 0 to 0
-    val r = row.coerceIn(0, widths.lastIndex)
-    val c = col.coerceIn(0, (widths[r].size - 1).coerceAtLeast(0))
-    fun centre(row: List<Float>, i: Int) = (row.take(i).sum() + row[i] / 2f) / row.sum()
+fun moveFocus(centres: List<List<Float>>, row: Int, col: Int, dir: Dir): Pair<Int, Int> {
+    if (centres.isEmpty()) return 0 to 0
+    val r = row.coerceIn(0, centres.lastIndex)
+    val c = col.coerceIn(0, (centres[r].size - 1).coerceAtLeast(0))
     return when (dir) {
-        Dir.LEFT -> r to (c - 1).mod(widths[r].size)
-        Dir.RIGHT -> r to (c + 1).mod(widths[r].size)
+        Dir.LEFT -> r to (c - 1).mod(centres[r].size)
+        Dir.RIGHT -> r to (c + 1).mod(centres[r].size)
         Dir.UP, Dir.DOWN -> {
-            val to = (r + if (dir == Dir.UP) -1 else 1).mod(widths.size)
-            val x = centre(widths[r], c)
-            to to widths[to].indices.minBy { kotlin.math.abs(centre(widths[to], it) - x) }
+            val to = (r + if (dir == Dir.UP) -1 else 1).mod(centres.size)
+            val x = centres[r][c]
+            to to centres[to].indices.minBy { kotlin.math.abs(centres[to][it] - x) }
         }
     }
 }
@@ -234,6 +250,8 @@ class PcKeyboardPad(
     private val onPage: (delta: Int) -> Unit,
     /** Show the focus ring from the start (TV, or a controller attached). */
     padUsed: Boolean = false,
+    /** The Nintendo layout setting: A and B, X and Y swap places, as in [io.github.f_e_n_y_x.nebula.data.engine.GamepadMapper]. */
+    private val flipFaceButtons: () -> Boolean = { false },
 ) {
     var rows: List<List<PadTarget>> = emptyList()
         set(value) {
@@ -255,12 +273,13 @@ class PcKeyboardPad(
     fun move(dir: Dir) {
         active.value = true
         val (r, c) = focus.value
-        focus.value = moveFocus(rows.map { row -> row.map { it.width } }, r, c, dir)
+        focus.value = moveFocus(rows.map { row -> row.zip(rowCentres(row.map { it.width })) { t, x -> t.x ?: x } }, r, c, dir)
     }
 
     /** A button of the pad or remote; true = handled (always, for a pad: nothing leaks to the game). */
-    fun onButton(keyCode: Int, down: Boolean, repeat: Int = 0): Boolean {
+    fun onButton(button: Int, down: Boolean, repeat: Int = 0): Boolean {
         active.value = true
+        val keyCode = if (flipFaceButtons()) FACE_SWAP[button] ?: button else button
         when (keyCode) {
             KeyEvent.KEYCODE_DPAD_UP -> if (down) move(Dir.UP)
             KeyEvent.KEYCODE_DPAD_DOWN -> if (down) move(Dir.DOWN)
@@ -320,3 +339,9 @@ class PcKeyboardPad(
         }
     }
 }
+
+/** Nintendo layout: the face buttons trade places (the remote's OK and Back never do). */
+private val FACE_SWAP = mapOf(
+    KeyEvent.KEYCODE_BUTTON_A to KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BUTTON_B to KeyEvent.KEYCODE_BUTTON_A,
+    KeyEvent.KEYCODE_BUTTON_X to KeyEvent.KEYCODE_BUTTON_Y, KeyEvent.KEYCODE_BUTTON_Y to KeyEvent.KEYCODE_BUTTON_X,
+)
