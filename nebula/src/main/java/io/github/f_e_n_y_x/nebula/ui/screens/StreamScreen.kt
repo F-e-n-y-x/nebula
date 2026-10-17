@@ -99,8 +99,10 @@ import io.github.f_e_n_y_x.nebula.domain.model.DisplayMode
 import io.github.f_e_n_y_x.nebula.domain.model.StreamState
 import io.github.f_e_n_y_x.nebula.domain.model.StreamStats
 import io.github.f_e_n_y_x.nebula.input.GestureCallbacks
+import io.github.f_e_n_y_x.nebula.input.HeldInput
 import io.github.f_e_n_y_x.nebula.input.MouseInput
 import io.github.f_e_n_y_x.nebula.input.PcKeyboardPad
+import io.github.f_e_n_y_x.nebula.input.ReleaseGate
 import io.github.f_e_n_y_x.nebula.input.RemoteInput
 import io.github.f_e_n_y_x.nebula.input.StreamInputView
 import io.github.f_e_n_y_x.nebula.input.TrackingInput
@@ -165,8 +167,10 @@ fun StreamScreen(container: AppContainer, nav: Navigator, hostId: String, gameId
     val gameKey = "$hostId:$gameId"
     val ui = remember(tick) { StreamUiPrefs.read(prefs, gameKey) }
     val baseInput = container.stream.remoteInput
+    // Remembers what is held on the PC so it can all be let go when input detaches (see releaseInput).
+    val held = remember(baseInput) { baseInput?.let { HeldInput(it) } }
     // Everything goes through the tracker so the optional local cursor knows where the pointer is.
-    val remoteInput = remember(baseInput) { baseInput?.let { TrackingInput(it) } }
+    val remoteInput = remember(held) { held?.let { TrackingInput(it) } }
     val remote = remember(remoteInput) { { remoteInput } }
     val view = androidx.compose.ui.platform.LocalView.current
 
@@ -398,17 +402,31 @@ fun StreamScreen(container: AppContainer, nav: Navigator, hostId: String, gameId
             AutoKeyboard.Action.NONE -> Unit
         }
     }
+    // Input detaching (menu, controls editor, focus loss, pause, a device unplugged) lets go of
+    // everything held on the PC: the matching releases would never arrive (they go to the menu, or
+    // nowhere), and a stuck key or button keeps acting in the game.
+    val releaseInput: () -> Unit = {
+        inputView?.releaseAll()
+        pad.releaseAll()
+        keyboardPad.value?.release()
+        held?.releaseAll()
+    }
     DisposableEffect(menu, live, editingControls) {
         activity.streamInput = if (overlaysOn) sink else null
-        if (menu || editingControls) { pad.releaseAll(); inputView?.hideKeyboard() }
+        if (!overlaysOn) releaseInput()
+        if (menu || editingControls) inputView?.hideKeyboard()
         onDispose { activity.streamInput = null }
     }
+    val windowFocused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(windowFocused) { if (!windowFocused) releaseInput() }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_PAUSE) { releaseInput() }
     // Gamepads coming and going; a mouse appearing turns pointer capture on.
     DisposableEffect(Unit) {
         val im = ctx.getSystemService(InputManager::class.java)
         val l = object : InputManager.InputDeviceListener {
             override fun onInputDeviceAdded(id: Int) { devices++ }
-            override fun onInputDeviceRemoved(id: Int) { pad.onDeviceRemoved(id); devices++ }
+            // A keyboard or mouse unplugged with a key or button down never sends its release.
+            override fun onInputDeviceRemoved(id: Int) { pad.onDeviceRemoved(id); held?.releaseAll(); devices++ }
             override fun onInputDeviceChanged(id: Int) { pad.onDeviceChanged(id); devices++ }
         }
         im?.registerInputDeviceListener(l, null)
@@ -512,9 +530,11 @@ fun StreamScreen(container: AppContainer, nav: Navigator, hostId: String, gameId
                             Toast.makeText(c, "This PC doesn't support touch; using the direct pointer.", Toast.LENGTH_SHORT).show()
                         }
                     }
+                    // Releases always pass (ReleaseGate), so a gesture the menu interrupts still lets go.
+                    val touchOut = ReleaseGate(remoteInput) { input.active && input.outside != io.github.f_e_n_y_x.nebula.controls.OutsideTouch.OFF && input.outside != io.github.f_e_n_y_x.nebula.controls.OutsideTouch.LOOK }
                     val gestures = TouchGestures(
                         // With the on-screen controls up, the picture only reaches the PC if the profile says so.
-                        out = { remoteInput.takeIf { input.active && input.outside != io.github.f_e_n_y_x.nebula.controls.OutsideTouch.OFF && input.outside != io.github.f_e_n_y_x.nebula.controls.OutsideTouch.LOOK } },
+                        out = { touchOut },
                         config = {
                             val c = input.ui?.touch ?: io.github.f_e_n_y_x.nebula.input.TouchConfig()
                             if (input.outside == io.github.f_e_n_y_x.nebula.controls.OutsideTouch.TOUCH) c.copy(mode = TouchMode.TOUCH) else c
@@ -523,13 +543,14 @@ fun StreamScreen(container: AppContainer, nav: Navigator, hostId: String, gameId
                         viewWidth = { input.viewWidth },
                         callbacks = callbacks,
                     )
+                    val gated = ReleaseGate(remoteInput) { input.active }
                     val mouse = MouseInput(
-                        out = { remoteInput.takeIf { input.active } },
+                        out = { gated },
                         absolute = { input.ui?.absoluteMouse == true },
                         navButtons = { input.ui?.mouseNavButtons == true },
                         video = { input.rect },
                     )
-                    StreamInputView(c, gestures, mouse) { remoteInput.takeIf { input.active } }.also {
+                    StreamInputView(c, gestures, mouse) { gated }.also {
                         // While the on-screen controls are up, every finger goes through their router.
                         it.router = { routing.router?.takeIf { input.active } }
                         inputView = it

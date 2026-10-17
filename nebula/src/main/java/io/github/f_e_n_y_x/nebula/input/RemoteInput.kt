@@ -212,3 +212,72 @@ class TrackingInput(private val delegate: RemoteInput) : RemoteInput by delegate
         delegate.position(x, y, refW, refH)
     }
 }
+
+/**
+ * Passes everything to [delegate] and remembers what is held down on the PC (keys, mouse buttons,
+ * native touch contacts), so [releaseAll] can let go of it when input detaches: the stream menu
+ * opens, the window loses focus, the app pauses or a device is unplugged. Main thread only.
+ */
+class HeldInput(private val delegate: RemoteInput) : RemoteInput by delegate {
+    private val keys = LinkedHashMap<Int, () -> Unit>()
+    private val vks = LinkedHashSet<Int>()
+    private val buttons = LinkedHashSet<MouseButton>()
+    private val touches = LinkedHashSet<Int>()
+
+    override fun key(event: KeyEvent): Boolean {
+        val sent = delegate.key(event)
+        if (sent && event.action != KeyEvent.ACTION_MULTIPLE) {
+            noteKey(event.keyCode, event.action == KeyEvent.ACTION_DOWN) { delegate.key(KeyEvent.changeAction(event, KeyEvent.ACTION_UP)) }
+        }
+        return sent
+    }
+
+    /** [key]'s bookkeeping; [release] sends this key's key-up. */
+    internal fun noteKey(keyCode: Int, down: Boolean, release: () -> Unit) {
+        if (down) keys[keyCode] = release else keys.remove(keyCode)
+    }
+
+    override fun virtualKey(vk: Int, down: Boolean, modifiers: Int) {
+        if (down) vks += vk else vks -= vk
+        delegate.virtualKey(vk, down, modifiers)
+    }
+
+    override fun button(button: MouseButton, down: Boolean) {
+        if (down) buttons += button else buttons -= button
+        delegate.button(button, down)
+    }
+
+    override fun touch(type: Byte, pointerId: Int, x: Float, y: Float): Boolean {
+        when (type) {
+            TouchGestures.TOUCH_DOWN -> touches += pointerId
+            TouchGestures.TOUCH_UP, TouchGestures.TOUCH_CANCEL -> touches -= pointerId
+        }
+        return delegate.touch(type, pointerId, x, y)
+    }
+
+    /** Lets go of everything still held on the PC. */
+    fun releaseAll() {
+        keys.values.toList().also { keys.clear() }.forEach { it() }
+        vks.toList().also { vks.clear() }.forEach { delegate.virtualKey(it, false) }
+        buttons.toList().also { buttons.clear() }.forEach { delegate.button(it, false) }
+        touches.toList().also { touches.clear() }.forEach { delegate.touch(TouchGestures.TOUCH_CANCEL, it, 0f, 0f) }
+    }
+}
+
+/**
+ * Presses, moves and text reach [delegate] only while [open]; releases always do. Closing input
+ * (the stream menu, the controls editor) mid-gesture must never swallow the key-up, button-up or
+ * touch-up of something pressed while it was open.
+ */
+class ReleaseGate(private val delegate: RemoteInput, private val open: () -> Boolean) : RemoteInput by delegate {
+    override fun key(event: KeyEvent) = (open() || event.action == KeyEvent.ACTION_UP) && delegate.key(event)
+    override fun virtualKey(vk: Int, down: Boolean, modifiers: Int) { if (open() || !down) delegate.virtualKey(vk, down, modifiers) }
+    override fun button(button: MouseButton, down: Boolean) { if (open() || !down) delegate.button(button, down) }
+    override fun touch(type: Byte, pointerId: Int, x: Float, y: Float): Boolean =
+        if (open() || type == TouchGestures.TOUCH_UP || type == TouchGestures.TOUCH_CANCEL) delegate.touch(type, pointerId, x, y) else true
+    override fun text(text: String) { if (open()) delegate.text(text) }
+    override fun move(dx: Int, dy: Int) { if (open()) delegate.move(dx, dy) }
+    override fun position(x: Int, y: Int, refW: Int, refH: Int) { if (open()) delegate.position(x, y, refW, refH) }
+    override fun scroll(amount: Int) { if (open()) delegate.scroll(amount) }
+    override fun scrollHorizontal(amount: Int) { if (open()) delegate.scrollHorizontal(amount) }
+}

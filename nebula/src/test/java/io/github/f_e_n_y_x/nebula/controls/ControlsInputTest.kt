@@ -124,6 +124,16 @@ class ControlsInputTest {
     }
 
     @Test
+    fun releaseAllMidMacroLetsGoOfTheMacrosKey() = runTest {
+        val input = ControlsInput({ out }, backgroundScope)
+        input.elementDown(newElement(ElementKind.MACRO, "m").copy(steps = listOf(MacroStep(Binding.Key(0x51), 500, 0))))
+        advanceTimeBy(10)
+        input.releaseAll()
+        advanceTimeBy(1000)
+        assertEquals(listOf("vk 81 down m0", "vk 81 up m0"), out.events)
+    }
+
+    @Test
     fun releaseAllLetsGoOfEverything() = runTest {
         val input = ControlsInput({ out }, backgroundScope)
         input.elementDown(newElement(ElementKind.TRIGGER, "lt").copy(bindings = listOf(Binding.Trigger(Side.LEFT))))

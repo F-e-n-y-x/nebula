@@ -100,12 +100,16 @@ private fun HoldKey(label: String, onPress: (Boolean) -> Unit) {
                     awaitFirstDown(requireUnconsumed = false).consume()
                     down = true
                     onPress(true)
-                    do {
-                        val e = awaitPointerEvent()
-                        e.changes.forEach { it.consume() }
-                    } while (e.changes.any { it.pressed })
-                    down = false
-                    onPress(false)
+                    // Cancelled mid-press (menu, bar hidden): the button-up still goes out.
+                    try {
+                        do {
+                            val e = awaitPointerEvent()
+                            e.changes.forEach { it.consume() }
+                        } while (e.changes.any { it.pressed })
+                    } finally {
+                        down = false
+                        onPress(false)
+                    }
                 }
             },
         contentAlignment = Alignment.Center,
