@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -485,10 +486,12 @@ fun StreamScreen(container: AppContainer, nav: Navigator, hostId: String, gameId
                         keepScreenOn = true
                         holder.addCallback(object : SurfaceHolder.Callback {
                             override fun surfaceCreated(holder: SurfaceHolder) = Unit
-                            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) =
-                                vm.attach(SurfaceStreamTarget(activity, holder))
+                            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+                                // "Disconnect and resume when returning": the stream ended in the background, start it again.
+                                if (vm.attach(SurfaceStreamTarget(activity, holder)) && resumeOnReturn(prefs)) nav.restartStream()
+                            }
                             // The engine pauses video and keeps the session for the grace period.
-                            override fun surfaceDestroyed(holder: SurfaceHolder) = Unit
+                            override fun surfaceDestroyed(holder: SurfaceHolder) = vm.onSurfaceGone()
                         })
                     }
                 },
@@ -648,6 +651,20 @@ fun StreamScreen(container: AppContainer, nav: Navigator, hostId: String, gameId
                 CircularProgressIndicator(color = NebulaColors.accentText)
                 Spacer(Modifier.height(s.dp(16)))
                 Text("Starting ${game?.name ?: "stream"} on ${modeShort(mode).lowercase()}…", style = t.bodyStrong, color = NebulaColors.text)
+                Spacer(Modifier.height(s.dp(14)))
+                val attempts by io.github.f_e_n_y_x.nebula.diagnostics.ConnectionTimeline.shared.all.collectAsStateWithLifecycle()
+                val step = connectStep(attempts.lastOrNull()?.stages?.lastOrNull()?.name)
+                CONNECT_STEPS.forEachIndexed { i, label ->
+                    val color = when {
+                        i < step -> NebulaColors.textSecondary
+                        i == step -> NebulaColors.text
+                        else -> NebulaColors.textSecondary.copy(alpha = 0.5f)
+                    }
+                    Text((if (i < step) "✓  " else if (i == step) "•  " else "    ") + label, style = t.body, color = color)
+                }
+                Spacer(Modifier.height(s.dp(18)))
+                NebulaButton("Cancel", onClick = { end(false) }, style = ButtonStyle.Secondary, modifier = Modifier.focusRequester(backFocus))
+                LaunchedEffect(Unit) { runCatching { backFocus.requestFocus() } }
             }
             is StreamState.Failed, is StreamState.Ended -> Column(
                 Modifier.align(Alignment.Center).background(Color(0xE60A0A0B), RoundedCornerShape(s.dp(16))).padding(s.dp(28)),
@@ -658,7 +675,18 @@ fun StreamScreen(container: AppContainer, nav: Navigator, hostId: String, gameId
                 Spacer(Modifier.height(s.dp(8)))
                 Text(reason, style = t.body, color = NebulaColors.textSecondary, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(s.dp(18)))
-                NebulaButton("Back", onClick = { nav.back() }, style = ButtonStyle.Secondary, modifier = Modifier.focusRequester(backFocus))
+                Row(horizontalArrangement = Arrangement.spacedBy(s.dp(12))) {
+                    NebulaButton("Retry", onClick = { nav.restartStream() }, modifier = Modifier.focusRequester(backFocus))
+                    if (st is StreamState.Failed) NebulaButton("Test connection", onClick = vm::testHost, style = ButtonStyle.Secondary)
+                    NebulaButton("Back", onClick = { nav.back() }, style = ButtonStyle.Secondary)
+                }
+                val hostTest by vm.hostTest.collectAsStateWithLifecycle()
+                hostTest?.let { test ->
+                    ConnectionTestDialog(
+                        hostName = container.hosts.observeHosts().collectAsStateWithLifecycle(emptyList()).value.firstOrNull { it.id == hostId }?.name ?: "PC",
+                        state = test, onRetry = vm::testHost, onUse = { vm.useSuggestion(it) }, onDismiss = vm::closeHostTest,
+                    )
+                }
                 LaunchedEffect(Unit) { runCatching { backFocus.requestFocus() } }
             }
             is StreamState.Live -> AnimatedVisibility(hint && !menu && !editingControls, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomCenter)) {
@@ -929,3 +957,6 @@ internal object FloatBallSpot {
         sp.edit().putString(KEY_PRESET, preset).putFloat(KEY_X, spot.first.coerceIn(0f, 1f)).putFloat(KEY_Y, spot.second.coerceIn(0f, 1f)).apply()
     }
 }
+
+/** Settings › "When Nebula goes to the background" is "Disconnect and resume when returning". */
+private fun resumeOnReturn(prefs: LegacyPrefs): Boolean = prefs.prefs.getString("list_background_stream_behavior", null) == "resume"

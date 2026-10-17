@@ -356,6 +356,7 @@ class StreamSession internal constructor(
         link = StreamHostLink(activity.applicationContext, connection, requireNotNull(linkConfig) { "linkConfig" })
         holder.addCallback(surfaceCallback)
         decoder.setRenderTarget(holder)
+        decoder.fatalErrorListener = { decoderFailed() }
         framegenController.newSession()
         // Stops a device check still running: it must not share the GPU with a live stream.
         FramegenSelfTestRunner.onStreamStarted(activity)
@@ -594,6 +595,17 @@ class StreamSession internal constructor(
         return true
     }
 
+    /** The video decoder failed for good: end the stream with a message that says what to try. */
+    private fun decoderFailed() {
+        val message = decoderFailureMessage(videoCodecName(decoder.getActiveVideoFormat()))
+        // Off the decoder thread: it may hold codec locks that stopping the stream waits on.
+        onMain {
+            if (ended.get()) return@onMain
+            listener.onMessage(message, transient = false)
+            terminated(StreamEndReason.ERROR, 0)
+        }
+    }
+
     private fun terminated(reason: StreamEndReason, errorCode: Int) {
         if (!beginEnd(reason)) return
         Thread({ connection.stop() }, "nebula-stop").start()
@@ -618,11 +630,16 @@ class StreamSession internal constructor(
         override fun stageComplete(stage: String) = Unit
 
         override fun stageFailed(stage: String, portFlags: Int, errorCode: Int) {
+            val ports = if (portFlags != 0) runCatching { MoonBridge.stringifyPortFlags(portFlags, ", ") }.getOrNull() else null
+            val codec = if (::decoder.isInitialized) videoCodecName(decoder.getActiveVideoFormat()) else null
+            stageFailureHint(stage, errorCode, ports, codec)?.let { hint -> onMain { listener.onMessage(hint, transient = false) } }
             onMain { listener.onStageFailed(stage, errorCode) }
             terminated(StreamEndReason.ERROR, errorCode)
         }
 
         override fun connectionStarted() {
+            // Stopped while the native start ran: stop() tears it down; don't report it as up.
+            if (ended.get()) return
             isConnected = true
             textFieldTracker.reset()
             startAbr()
@@ -729,6 +746,32 @@ class StreamSession internal constructor(
 
     /** The decoder is built before [start] and reports stats through this. */
     internal val perfListener: PerfOverlayListener get() = connectionListener
+}
+
+/** What to tell the user when the video decoder fails; [codec] is "H.264", "HEVC" or "AV1" when known. */
+internal fun decoderFailureMessage(codec: String?): String =
+    if (codec == null || codec == "H.264") {
+        "The video decoder on this device stopped working. Try a lower resolution or frame rate in Settings."
+    } else {
+        "The video decoder on this device stopped working ($codec). Try H.264 or a lower resolution in Settings."
+    }
+
+/**
+ * A plain sentence for a failed connection stage, added to whatever the stage itself reported;
+ * null when there's nothing to add. [ports] lists the ports the stage needed (firewall hint).
+ */
+internal fun stageFailureHint(stage: String, errorCode: Int, ports: String?, codec: String?): String? = when {
+    // The decoder refused the stream's format at setup (negative codes come from the decoder).
+    stage.startsWith("video stream", ignoreCase = true) && errorCode < 0 -> decoderFailureMessage(codec)
+    !ports.isNullOrBlank() -> "Check that the PC's firewall allows $ports."
+    else -> null
+}
+
+private fun videoCodecName(format: Int): String? = when {
+    format and MoonBridge.VIDEO_FORMAT_MASK_AV1 != 0 -> "AV1"
+    format and MoonBridge.VIDEO_FORMAT_MASK_H265 != 0 -> "HEVC"
+    format and MoonBridge.VIDEO_FORMAT_MASK_H264 != 0 -> "H.264"
+    else -> null
 }
 
 /** Round trips timed by [StreamSession.testConnection]; the first (connection setup) is dropped. */

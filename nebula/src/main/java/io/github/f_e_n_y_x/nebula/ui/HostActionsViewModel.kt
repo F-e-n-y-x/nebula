@@ -47,6 +47,36 @@ class HostActionsViewModel(private val c: AppContainer, val hostId: String, priv
     private var wakeJob: Job? = null
     private var pendingPlay: (() -> Unit)? = null
 
+    private val _switchFrom = MutableStateFlow<io.github.f_e_n_y_x.nebula.domain.NowPlaying?>(null)
+    /** The game Play would quit on the PC, while "Quit it and start?" waits for [confirmSwitch]. */
+    val switchFrom = _switchFrom.asStateFlow()
+    private var pendingSwitch: (() -> Unit)? = null
+
+    /**
+     * Play [gameId]: wakes the PC if needed, and when it runs a different game (starting quits
+     * it) asks first through [switchFrom]. [onReady] opens the stream.
+     */
+    fun play(gameId: String, onReady: () -> Unit) = playWhenAwake {
+        viewModelScope.launch {
+            // Ask the PC; if it doesn't answer in time, go by the last answer.
+            val fresh = host.value?.let { h -> kotlinx.coroutines.withTimeoutOrNull(RUNNING_CHECK_MS) { c.nowPlaying.check(h) } }
+            val running = if (fresh?.isSuccess == true) fresh.getOrNull() else c.nowPlaying.stateNow(hostId).live
+            val other = io.github.f_e_n_y_x.nebula.domain.gameToQuitBeforePlaying(running, gameId)
+            if (other == null) onReady() else {
+                pendingSwitch = onReady
+                _switchFrom.value = other
+            }
+        }
+    }
+
+    /** The answer to [switchFrom]: [go] quits the running game and starts the new one. */
+    fun confirmSwitch(go: Boolean) {
+        val p = pendingSwitch
+        pendingSwitch = null
+        _switchFrom.value = null
+        if (go) p?.invoke()
+    }
+
     /**
      * Runs [onReady] now if the host answers, otherwise wakes it first (showing progress through
      * [wake]) and runs it once the host is up.
@@ -127,5 +157,6 @@ class HostActionsViewModel(private val c: AppContainer, val hostId: String, priv
 
     companion object {
         const val SLEEP = "\u0000sleep"
+        private const val RUNNING_CHECK_MS = 1_500L
     }
 }

@@ -104,7 +104,7 @@ fun DetailsScreen(container: AppContainer, nav: Navigator, hostId: String, gameI
     val star: @Composable () -> Unit = { FavouriteButton(favourite, { vm.toggleFavourite() }) }
     HostActionToasts(hostVm)
     // A sleeping PC is woken first; the game launches once it answers.
-    val play: (DisplayMode) -> Unit = { m -> vm.remember(m); hostVm.playWhenAwake { nav.push(Route.Stream(hostId, game.id, m)) } }
+    val play: (DisplayMode) -> Unit = { m -> vm.remember(m); hostVm.play(game.id) { nav.push(Route.Stream(hostId, game.id, m)) } }
     val commands by hostVm.commands.collectAsStateWithLifecycle()
     LaunchedEffect(host?.status) { hostVm.loadCommands(force = true) }
     val openCommands: (() -> Unit)? = if (HostGating.showCommandsEntry(host, commands)) ({ showCommands = true }) else null
@@ -213,6 +213,7 @@ fun DetailsScreen(container: AppContainer, nav: Navigator, hostId: String, gameI
         }
     }
     WakeOverlay(host?.name ?: "your PC", game.name, wake, onCancel = hostVm::cancelWake, onRetry = hostVm::retryWake)
+    SwitchGameDialog(hostVm, game.name)
     if (showCommands) HostCommandsDialog(host?.name ?: "your PC", game.name, hostVm, onDismiss = { showCommands = false })
     if (showGameSettings) GameSettingsDialog(container, hostId, gameId, game.name, onDismiss = { showGameSettings = false; vm.reloadHostProfile() })
     // Debug QA: `--es start gamesettings:<game>` opens the details page with Game settings open.
