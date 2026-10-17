@@ -76,8 +76,6 @@ import androidx.compose.foundation.layout.widthIn
 import io.github.f_e_n_y_x.nebula.ui.Navigator
 import io.github.f_e_n_y_x.nebula.ui.Route
 import io.github.f_e_n_y_x.nebula.ui.components.ArtImage
-import io.github.f_e_n_y_x.nebula.ui.components.ButtonStyle
-import io.github.f_e_n_y_x.nebula.ui.components.NebulaButton
 import io.github.f_e_n_y_x.nebula.ui.components.NebulaStar
 import io.github.f_e_n_y_x.nebula.ui.components.StatusDot
 import io.github.f_e_n_y_x.nebula.ui.components.label
@@ -89,7 +87,7 @@ import java.util.Calendar
 /**
  * Shelf (B), from the NebB designs: a GameHub-style rail home. Wide (landscape phone, tablet, TV):
  * greeting and host, a "Continue playing" row of wide cards, then the library as a poster shelf with
- * filters. Upright: host card with the two desktops, one big continue card, then a poster grid.
+ * filters. Upright: host card, one big continue card, then a poster grid.
  */
 @Composable
 fun ShelfHome(container: AppContainer, nav: Navigator, hostId: String, wide: Boolean, home: HomeActions) {
@@ -252,16 +250,13 @@ private fun HostButton(host: Host?, settings: StreamSettings, onClick: () -> Uni
 internal fun streamSummary(s: StreamSettings): String =
     listOfNotNull(s.codec.takeIf { it != VideoCodec.AUTO }?.name, "${s.fps} Hz").joinToString(" · ")
 
-/** The upright host card: host, status, and one-tap desktops (Virtual display / Mirror). */
+/** The upright host card: host, status and Switch. The desktop is a "PC desktop" tile in the library. */
 @Composable
 private fun HostCard(ui: HomeUi, a: ShelfActions, modifier: Modifier) {
     val host = ui.host ?: return
     val s = Nebula.scale
     val t = Nebula.type
     val shape = RoundedCornerShape(s.dp(14))
-    val desktops = ui.games.filter { it.kind == GameKind.DESKTOP }
-    val virtualDesk = desktops.firstOrNull { it.name.contains("virtual", true) }
-    val mirrorDesk = desktops.firstOrNull { it.name.contains("mirror", true) }
     Column(
         modifier.fillMaxWidth().background(NebulaColors.surface, shape).border(1.dp, NebulaColors.border, shape).padding(s.dp(14)),
         verticalArrangement = Arrangement.spacedBy(s.dp(10)),
@@ -281,12 +276,6 @@ private fun HostCard(ui: HomeUi, a: ShelfActions, modifier: Modifier) {
                 "Switch", style = t.label, color = NebulaColors.textSecondary,
                 modifier = Modifier.nebulaClickable(linkShape, a.hosts).padding(horizontal = s.dp(8), vertical = s.dp(10)),
             )
-        }
-        if (virtualDesk != null || mirrorDesk != null) {
-            Row(horizontalArrangement = Arrangement.spacedBy(s.dp(8))) {
-                virtualDesk?.let { NebulaButton("Virtual display", onClick = { a.play(it, DisplayMode.VIRTUAL) }, modifier = Modifier.weight(1f)) }
-                mirrorDesk?.let { NebulaButton("Mirror desktop", onClick = { a.play(it, DisplayMode.MIRROR) }, style = ButtonStyle.Secondary, modifier = Modifier.weight(1f)) }
-            }
         }
     }
 }
@@ -334,7 +323,7 @@ private fun ContinueCard(item: ContinueItem, modifier: Modifier, a: ShelfActions
 
 internal fun continueSubtitle(item: ContinueItem): String {
     val whenText = relativeAgo(item.playedAtMs?.div(1000) ?: item.game.lastPlayedEpochS)?.replaceFirstChar(Char::uppercase)
-    val how = item.mode?.let { if (it == DisplayMode.MIRROR) "Mirror" else "Virtual display" }
+    val how = item.mode?.let { if (it == DisplayMode.MIRROR) "Desktop" else "Virtual display" }
     return listOfNotNull(whenText, how).joinToString(" · ")
 }
 

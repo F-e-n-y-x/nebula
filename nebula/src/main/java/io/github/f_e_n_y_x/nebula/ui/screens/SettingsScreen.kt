@@ -518,7 +518,7 @@ private fun StreamSection(st: StreamSettings, update: ((StreamSettings) -> Strea
         }
         if (editCustom) CustomResolutionsDialog(onDismiss = { editCustom = false })
         Setting("Default screen for games", "Used until you choose per game on its page.") {
-            Segmented(listOf("Virtual display" to DisplayMode.VIRTUAL, "Desktop (Mirror)" to DisplayMode.MIRROR), st.defaultMode) { m -> update { it.copy(defaultMode = m) } }
+            Segmented(listOf("Virtual display" to DisplayMode.VIRTUAL, "Desktop" to DisplayMode.MIRROR), st.defaultMode) { m -> update { it.copy(defaultMode = m) } }
         }
     }
 }

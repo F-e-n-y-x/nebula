@@ -52,18 +52,21 @@ class HomeViewModel(private val c: AppContainer, val hostId: String) : ViewModel
     private val options = c.prefs.libraryOptions
 
     // Same order as the Spotlight library: favourites first, in pin order.
-    private val shelf = combine(c.library.observeGames(hostId), options, c.favourites.observe(hostId)) { list, o, pins ->
+    private val hostGames = c.library.observeGames(hostId)
+    private val shelf = combine(hostGames, options, c.favourites.observe(hostId)) { list, o, pins ->
         val saveData = o.dataSaver && c.isMetered()
-        PinnedLibrary.of(SortLibrary(list).map { it.forNetwork(saveData) }, pins)
+        PinnedLibrary.of(io.github.f_e_n_y_x.nebula.domain.PcDesktop.merge(SortLibrary(list)).map { it.forNetwork(saveData) }, pins)
     }
     private val games = shelf.map { it.all }
 
-    /** The game list for the Now playing card (names and art of what runs on the PC). */
-    val gameList: Flow<List<Game>> = games
+    /** The game list for the Now playing card (names and art of what runs on the PC, desktops unmerged). */
+    val gameList: Flow<List<Game>> = hostGames
     private val hosts = c.hosts.observeHosts()
 
-    private val rows = combine(games, c.launcher.recents) { list, recents ->
-        val cont = RecentGames.continueRow(recents, list, hostId, CONTINUE_LIMIT)
+    private val rows = combine(games, c.launcher.recents, hostGames) { list, recents, raw ->
+        // A recent desktop stream continues on the one "PC desktop" tile.
+        val mapped = recents.map { r -> if (r.hostId == hostId) r.copy(gameId = io.github.f_e_n_y_x.nebula.domain.PcDesktop.idIn(raw, r.gameId)) else r }
+        val cont = RecentGames.continueRow(mapped, list, hostId, CONTINUE_LIMIT)
         Triple(list, cont, RecentGames.recentlyPlayed(list, cont.map { it.game.id }.toSet(), RECENT_LIMIT))
     }
 

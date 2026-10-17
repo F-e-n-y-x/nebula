@@ -40,14 +40,14 @@ class BackNavigationTest {
     private fun assertOnLibrary() {
         waitFor("Details")
         assertTrue(shown("Play"))
-        assertFalse("details closed", shown("Desktop (Mirror)") && !shown("Details"))
+        assertFalse("details closed", shown("Screen") && !shown("Details"))
         assertFalse(compose.activity.isFinishing)
     }
 
     @Test fun backFromDetailsReturnsToLibrary() {
         waitFor("Details")
         compose.onAllNodesWithText("Details").onFirst().performClick()
-        waitFor("Desktop (Mirror)")
+        waitFor("Screen")
         back()
         assertOnLibrary()
     }

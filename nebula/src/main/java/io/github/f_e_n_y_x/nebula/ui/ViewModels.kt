@@ -175,7 +175,7 @@ class LibraryViewModel(private val c: AppContainer, val hostId: String) : ViewMo
     // Favourites first, in pin order; the rest keep the library order.
     private val shelf = combine(c.library.observeGames(hostId), options, c.favourites.observe(hostId)) { list, o, pins ->
         val save = o.dataSaver && c.isMetered()
-        PinnedLibrary.of(SortLibrary(list).map { it.forNetwork(save) }, pins)
+        PinnedLibrary.of(io.github.f_e_n_y_x.nebula.domain.PcDesktop.merge(SortLibrary(list)).map { it.forNetwork(save) }, pins)
     }
     private val games = shelf.map { it.all }
     private val host = c.hosts.observeHosts().map { l -> l.firstOrNull { it.id == hostId } }
@@ -220,7 +220,7 @@ class DetailsViewModel(private val c: AppContainer, val hostId: String, val game
     private val hostProfile = MutableStateFlow<io.github.f_e_n_y_x.nebula.domain.HostGameProfile?>(null)
     private val options = c.prefs.libraryOptions
     private val game = combine(c.library.observeGames(hostId), options) { l, o ->
-        l.firstOrNull { it.id == gameId }?.forNetwork(o.dataSaver && c.isMetered())
+        l.firstOrNull { it.id == gameId }?.let(io.github.f_e_n_y_x.nebula.domain.PcDesktop::named)?.forNetwork(o.dataSaver && c.isMetered())
     }
 
     val ui: StateFlow<DetailsUi> = combine(
