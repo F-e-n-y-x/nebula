@@ -5,6 +5,7 @@ import io.github.f_e_n_y_x.nebula.input.RemoteInput
 import io.github.fenyx.nebula.engine.MouseButton
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
@@ -62,4 +63,16 @@ class ZonesTest {
         assertEquals(listOf(0, 0, ControlsInput.AXIS_MAX, 0, 0, 0), log.sent.last())
     }
 
+    @Test
+    fun mixerForgetsAControllerThatWasUnplugged() {
+        val log = PadLog()
+        val mix = PadMixer { log }
+        mix.gamepad(0, 1, 0, 0, 0, 0, 0, 0, 0)
+        mix.gamepad(1, 3, 0, 0, 0, 0, 0, 0, 0)
+        mix.gamepad(0, 2, 0, 0, 0, 0, 0, 0, 0) // player 1 unplugged: its bit is gone from the mask
+        mix.touchStick(Side.RIGHT, 1000, 0)
+        assertEquals("touch aim steers the controller still plugged in", listOf(1, 0, 0, 0, 1000, 0), log.sent.last())
+        mix.gamepad(1, 0, 0, 0, 0, 0, 0, 0, 0)
+        assertFalse(mix.hasController)
+    }
 }

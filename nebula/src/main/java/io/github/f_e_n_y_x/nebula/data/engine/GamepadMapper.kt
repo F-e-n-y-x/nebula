@@ -242,6 +242,8 @@ class GamepadMapper(
             if (pad.deviceId == deviceId) pad.deviceId = pads.entries.first { it.value === pad }.key
             return
         }
+        // Multi-controller off: another pad still drives this player; resend it without this one.
+        pads.values.firstOrNull { it.index == pad.index }?.let { send(it); onPadsChanged(); return }
         // The bit is cleared, so the host frees its virtual controller.
         if (pad.announced) input()?.gamepad(pad.index, activeMask, 0, 0, 0, 0, 0, 0, 0)
         onPadsChanged()
@@ -336,18 +338,23 @@ class GamepadMapper(
 
     private fun send(pad: Pad) {
         val bridge = input() ?: return
+        // Multi-controller off gives every pad player 1: the host gets them merged, so one pad's
+        // event never overwrites what another holds.
+        val player = pads.values.distinct().filter { it.index == pad.index }.ifEmpty { listOf(pad) }
         if (!pad.announced) {
-            pad.caps = capabilities(pad.deviceId, pad.index)
-            log("announce player ${pad.index + 1} for ${if (pad.deviceId == PHONE_PAD) "the phone pad (on-screen controls / gyro)" else "device ${pad.deviceId} ${traitsFor(pad.deviceId)}"}, caps 0x${pad.caps.toString(16)}, attached ${attached()}")
-            bridge.gamepadArrived(pad.index, activeMask, typeFor(pad.caps), SUPPORTED, pad.caps.toShort())
+            if (player.none { it.announced }) {
+                pad.caps = capabilities(pad.deviceId, pad.index)
+                log("announce player ${pad.index + 1} for ${if (pad.deviceId == PHONE_PAD) "the phone pad (on-screen controls / gyro)" else "device ${pad.deviceId} ${traitsFor(pad.deviceId)}"}, caps 0x${pad.caps.toString(16)}, attached ${attached()}")
+                bridge.gamepadArrived(pad.index, activeMask, typeFor(pad.caps), SUPPORTED, pad.caps.toShort())
+            }
             pad.announced = true
         }
         bridge.gamepad(
             pad.index, activeMask,
-            pad.buttons or pad.hat or pad.oscButtons,
-            maxOf(pad.lt, pad.oscLt), maxOf(pad.rt, pad.oscRt),
-            stick(pad.lx + pad.oscLx), stick(pad.ly + pad.oscLy),
-            stick(pad.rx + pad.oscRx + pad.gyroX), stick(pad.ry + pad.oscRy + pad.gyroY),
+            player.fold(0) { b, p -> b or p.buttons or p.hat or p.oscButtons },
+            player.maxOf { maxOf(it.lt, it.oscLt) }, player.maxOf { maxOf(it.rt, it.oscRt) },
+            stick(player.sumOf { it.lx + it.oscLx }), stick(player.sumOf { it.ly + it.oscLy }),
+            stick(player.sumOf { it.rx + it.oscRx + it.gyroX }), stick(player.sumOf { it.ry + it.oscRy + it.gyroY }),
         )
     }
 

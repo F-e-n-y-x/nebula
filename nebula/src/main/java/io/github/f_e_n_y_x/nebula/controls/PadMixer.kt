@@ -32,6 +32,8 @@ class PadMixer(private val out: () -> RemoteInput?) : RemoteInput {
     override fun gamepad(controller: Int, activeMask: Int, buttons: Int, lt: Int, rt: Int, lx: Int, ly: Int, rx: Int, ry: Int) {
         pads[controller] = State(activeMask, buttons, lt, rt, lx, ly, rx, ry)
         send(controller)
+        // Its bit gone from the mask: that controller was unplugged; touch aim moves to the next one.
+        if (activeMask and (1 shl controller) == 0) pads.remove(controller)
     }
 
     private fun send(controller: Int) {

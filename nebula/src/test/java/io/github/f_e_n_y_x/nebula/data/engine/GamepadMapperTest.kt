@@ -111,9 +111,11 @@ class GamepadMapperTest {
     private val unplugged = mutableSetOf<Int>()
     private var caps: (Int, Int) -> Int = { _, _ -> GamepadMapper.DEFAULT_CAPS }
     private var hook: (Int, Boolean) -> Boolean = { _, _ -> false }
+    private var config = GamepadConfig()
     private val mapper = GamepadMapper(
         input = { out },
         onMenu = { menus++ },
+        config = { config },
         traitsOf = { devices[it] },
         axesOf = { GamepadAxes.forAxes(layouts[it] ?: emptySet()) },
         capabilities = { id, index -> caps(id, index) },
@@ -256,6 +258,37 @@ class GamepadMapperTest {
         mapper.onDeviceRemoved(8)
         assertEquals(before, out.states.size)
         assertEquals(1, mapper.count)
+    }
+
+    @Test
+    fun `with multi-controller off two pads drive player 1 together instead of overwriting each other`() {
+        config = GamepadConfig(multiController = false)
+        pad(7, androidXbox)
+        pad(9, androidXbox, product = 0x0b12)
+        press(7, KeyEvent.KEYCODE_BUTTON_A)
+        move(9, MotionEvent.AXIS_X to 1f)
+        assertEquals(listOf(0), out.arrivals)
+        assertEquals(0, out.last.controller)
+        assertTrue("pad 7 still holds A", out.last.buttons and ControllerPacket.A_FLAG != 0)
+        assertTrue("pad 9 moves the stick", out.last.lx > 30000)
+        // Pad 7's own events keep pad 9's stick too.
+        press(7, KeyEvent.KEYCODE_BUTTON_B)
+        assertTrue("pad 9 moves the stick", out.last.lx > 30000)
+        assertEquals(1, mapper.count)
+    }
+
+    @Test
+    fun `with multi-controller off unplugging one pad keeps player 1 and the other pad's input`() {
+        config = GamepadConfig(multiController = false)
+        pad(7, androidXbox)
+        pad(9, androidXbox, product = 0x0b12)
+        press(7, KeyEvent.KEYCODE_BUTTON_A)
+        move(9, MotionEvent.AXIS_X to 1f)
+        unplugged += 9
+        mapper.onDeviceRemoved(9)
+        assertEquals(1, out.last.mask)
+        assertTrue(out.last.buttons and ControllerPacket.A_FLAG != 0)
+        assertEquals("pad 9's stick is let go", 0, out.last.lx)
     }
 
     @Test
