@@ -105,7 +105,7 @@ class EngineHostRepository(private val engine: NebulaEngine, private val display
 
     override suspend fun discover() {
         engine.startDiscovery()
-        coroutineScope { engine.hosts.value.map { h -> async { runCatching { engine.refresh(h.id) } } }.awaitAll() }
+        coroutineScope { engine.hostList.map { h -> async { runCatching { engine.refresh(h.id) } } }.awaitAll() }
     }
 
     override suspend fun addManual(address: String): Result<Host> =
@@ -133,8 +133,12 @@ class EngineHostRepository(private val engine: NebulaEngine, private val display
         }.catch { emit(PairingState.Failed(it.message ?: "Pairing failed.")) }
     }
 
-    override suspend fun wake(hostId: String): Result<Unit> =
-        if (engine.wake(hostId)) Result.success(Unit) else Result.failure(IllegalStateException("This PC hasn't shared a network address for Wake-on-LAN yet."))
+    override suspend fun wake(hostId: String): Result<Unit> = when {
+        engine.wake(hostId) -> Result.success(Unit)
+        engine.hostList.firstOrNull { it.id == hostId }?.macAddress.isNullOrEmpty() ->
+            Result.failure(IllegalStateException("This PC hasn't shared a network address for Wake-on-LAN yet."))
+        else -> Result.failure(IllegalStateException("Couldn't send the wake-up signal. Check that this device is connected to the PC's network."))
+    }
 
     override suspend fun refresh(hostId: String): Host? = runCatching { engine.refresh(hostId)?.toDomain() }.getOrNull()
 
@@ -164,11 +168,11 @@ class EngineHostRepository(private val engine: NebulaEngine, private val display
             ) }
 
     override suspend fun commands(hostId: String, gameId: String?): HostCommands = withContext(Dispatchers.IO) {
-        val host = engine.hosts.value.firstOrNull { it.id == hostId }?.toDomain() ?: return@withContext HostCommands.None
+        val host = engine.hostList.firstOrNull { it.id == hostId }?.toDomain() ?: return@withContext HostCommands.None
         val listed = if (host.features.commands == Gate.AVAILABLE) runCatching { engine.hostCommands(hostId) }.getOrNull() else null
         val global = listed?.commands.orEmpty()
         // A game's SuperCmds are its own commands followed by the host-wide ones; the Nova list says which is which.
-        val app = gameId?.let { id -> runCatching { engine.apps(hostId).first() }.getOrNull()?.firstOrNull { it.id == id } }
+        val app = gameId?.let { id -> engine.fetchApps(hostId)?.firstOrNull { it.id == id } }
         val byId = global.associateBy { it.id }
         val forApp = app?.commands.orEmpty().map { c -> (byId[c.id] ?: c.copy(appNovaId = app?.novaId ?: "app")).toDomain() }
         val visible = HostGating.visibleCommands(host, global.filter { it.appNovaId == null }.map { it.toDomain() }, forApp)

@@ -68,6 +68,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
 import io.github.f_e_n_y_x.nebula.domain.model.DisplayMode
 import io.github.f_e_n_y_x.nebula.AppContainer
+import io.github.f_e_n_y_x.nebula.container
 import io.github.f_e_n_y_x.nebula.domain.model.Game
 import io.github.f_e_n_y_x.nebula.domain.model.GameKind
 import io.github.f_e_n_y_x.nebula.domain.model.Host
@@ -432,6 +433,12 @@ private fun GridTile(g: Game, selected: Boolean, favourite: Boolean, onClick: ()
 
 @Composable
 internal fun EmptyLibrary(host: Host?, nav: Navigator) {
+    if (host != null && !host.status.answers) {
+        // The same instance LibraryScreen draws the wake overlay for.
+        val container = LocalContext.current.container
+        val vm = viewModel(key = "host-actions-library-${host.id}") { io.github.f_e_n_y_x.nebula.ui.HostActionsViewModel(container, host.id, null) }
+        return HostUnreachable(host, vm, "Its games show up here once it answers.", "Choose another PC") { nav.top(Route.Hosts) }
+    }
     val s = Nebula.scale
     Column(
         Modifier.fillMaxSize().background(NebulaColors.bg).statusBarsPadding().padding(s.dp(32)),
@@ -448,6 +455,10 @@ internal fun EmptyLibrary(host: Host?, nav: Navigator) {
         NebulaButton("Choose a host", onClick = { nav.top(Route.Hosts) }, style = ButtonStyle.Secondary)
     }
 }
+
+/** The host answered its last poll (Ready or Streaming). */
+internal val io.github.f_e_n_y_x.nebula.domain.model.HostStatus.answers
+    get() = this == io.github.f_e_n_y_x.nebula.domain.model.HostStatus.ONLINE || this == io.github.f_e_n_y_x.nebula.domain.model.HostStatus.STREAMING
 
 /** Crop focus for hero art: a little right of centre and above the middle, where faces usually are. */
 internal val HeroFocus = BiasAlignment(0.35f, -0.35f)

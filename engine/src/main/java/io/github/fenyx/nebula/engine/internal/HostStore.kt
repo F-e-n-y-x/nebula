@@ -11,11 +11,16 @@ interface HostStore {
     fun delete(details: ComputerDetails)
     fun pairName(uuid: String): String
     fun savePairName(uuid: String, pairName: String)
+    /** The host's last app list (JSON), shown while it can't be reached; null when none is saved. */
+    fun appList(uuid: String): String?
+    /** Saves [json] as the host's last app list; null deletes it. */
+    fun saveAppList(uuid: String, json: String?)
 }
 
 class DatabaseHostStore(context: Context) : HostStore {
     private val appContext = context.applicationContext
     private val pairNames = appContext.getSharedPreferences(PAIR_NAME_PREFS, Context.MODE_PRIVATE)
+    private val appLists = appContext.getSharedPreferences(APP_LIST_PREFS, Context.MODE_PRIVATE)
     private val lock = Any()
 
     private inline fun <T> withDb(block: (ComputerDatabaseManager) -> T): T = synchronized(lock) {
@@ -43,7 +48,14 @@ class DatabaseHostStore(context: Context) : HostStore {
         pairNames.edit().putString(uuid, pairName).apply()
     }
 
+    override fun appList(uuid: String): String? = appLists.getString(uuid, null)
+
+    override fun saveAppList(uuid: String, json: String?) {
+        appLists.edit().apply { if (json == null) remove(uuid) else putString(uuid, json) }.apply()
+    }
+
     private companion object {
         const val PAIR_NAME_PREFS = "pair_name_map"
+        const val APP_LIST_PREFS = "nebula_app_lists"
     }
 }

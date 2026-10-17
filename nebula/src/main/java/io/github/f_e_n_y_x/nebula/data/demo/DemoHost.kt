@@ -235,7 +235,8 @@ class DemoHost(private val context: Context) {
     fun stopRunning() { running.value = null }
 
     /** Debug QA: start with atom asleep so Play shows the wake flow. */
-    fun putToSleep() {
+    fun putToSleep(noSavedList: Boolean = false) {
+        this.noSavedList = noSavedList
         hosts.update { list -> list.map { if (it.id == HOST_ID) it.copy(status = HostStatus.OFFLINE) else it } }
     }
 
@@ -249,10 +250,14 @@ class DemoHost(private val context: Context) {
         HostCommand("kill-game", "Force close GTA V", confirm = true, appScoped = true, icon = "stop"),
     )
 
+    /** Debug QA: like a PC that was never listed on this device: no games until it answers. */
+    @Volatile private var noSavedList = false
+
     val libraryRepository = object : LibraryRepository {
         override fun observeGames(hostId: String): Flow<List<Game>> =
-            kotlinx.coroutines.flow.combine(hosts, running) { _, r ->
-                if (hostId == HOST_ID) entries.map { it.game.copy(running = it.game.id == r?.gameId) } else emptyList()
+            kotlinx.coroutines.flow.combine(hosts, running) { list, r ->
+                val down = list.firstOrNull { it.id == hostId }?.status == HostStatus.OFFLINE
+                if (hostId == HOST_ID && !(noSavedList && down)) entries.map { it.game.copy(running = it.game.id == r?.gameId) } else emptyList()
             }
         override suspend fun details(hostId: String, gameId: String): GameDetails? = entries.firstOrNull { it.game.id == gameId }?.details
     }

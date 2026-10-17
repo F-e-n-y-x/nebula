@@ -267,6 +267,12 @@ class NvHTTP(
             .build()
     }
 
+    /** Cancels every request in flight on this host, blocking ones included (they throw IOException). */
+    fun cancelCalls() {
+        // The clients are newBuilder() copies, so they share one dispatcher.
+        httpClientLongConnectTimeout.dispatcher.cancelAll()
+    }
+
     @Synchronized
     private fun rebuildHttpClientsAfterTlsFailure(failedClient: OkHttpClient): OkHttpClient {
         val wasShortConnectClient = failedClient === httpClientShortConnectTimeout

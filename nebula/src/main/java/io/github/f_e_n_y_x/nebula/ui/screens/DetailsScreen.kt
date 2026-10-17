@@ -91,7 +91,7 @@ import io.github.f_e_n_y_x.nebula.ui.theme.NebulaColors
 fun DetailsScreen(container: AppContainer, nav: Navigator, hostId: String, gameId: String) {
     val vm = viewModel { DetailsViewModel(container, hostId, gameId) }
     val ui by vm.ui.collectAsStateWithLifecycle()
-    val game = ui.game ?: run { Box(Modifier.fillMaxSize().background(NebulaColors.bg)); return }
+    val game = ui.game ?: return MissingGame(container, nav, hostId, gameId, ui.loading)
     val form = Nebula.form
     val s = Nebula.scale
     val hostVm = viewModel(key = "host-actions-details-$hostId-$gameId") { io.github.f_e_n_y_x.nebula.ui.HostActionsViewModel(container, hostId, gameId) }
@@ -442,5 +442,37 @@ private fun MoreMenu(onRefresh: () -> Unit, onCommands: (() -> Unit)? = null, on
                 )
             }
         }
+    }
+}
+
+/**
+ * The game page with no game to show: still loading, the PC isn't answering (Wake · Retry), or the
+ * PC answered without this game.
+ */
+@Composable
+internal fun MissingGame(container: AppContainer, nav: Navigator, hostId: String, gameId: String, loading: Boolean) {
+    val hostVm = viewModel(key = "host-actions-details-$hostId-$gameId") { io.github.f_e_n_y_x.nebula.ui.HostActionsViewModel(container, hostId, gameId) }
+    val host by hostVm.host.collectAsStateWithLifecycle()
+    val wake by hostVm.wake.collectAsStateWithLifecycle()
+    val h = host
+    Box(Modifier.fillMaxSize().background(NebulaColors.bg)) {
+        when {
+            loading -> Unit
+            h != null && !h.status.answers -> HostUnreachable(h, hostVm, "This game shows up once it answers.", "Back") { nav.back() }
+            else -> {
+                val s = Nebula.scale
+                Column(
+                    Modifier.fillMaxSize().statusBarsPadding().padding(s.dp(32)),
+                    verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text("This game isn't on ${h?.name ?: "the PC"} any more", style = Nebula.type.title, color = NebulaColors.text)
+                    Spacer(Modifier.height(s.dp(24)))
+                    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+                    io.github.f_e_n_y_x.nebula.ui.components.NebulaButton("Back", onClick = { nav.back() }, modifier = Modifier.focusRequester(focus))
+                    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+                }
+            }
+        }
+        WakeOverlay(h?.name ?: "your PC", null, wake, onCancel = hostVm::cancelWake, onRetry = hostVm::retryWake)
     }
 }

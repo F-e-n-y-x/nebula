@@ -18,7 +18,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -70,6 +72,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.f_e_n_y_x.nebula.domain.HostGating
 import io.github.f_e_n_y_x.nebula.domain.WakeState
 import io.github.f_e_n_y_x.nebula.domain.model.Gate
+import io.github.f_e_n_y_x.nebula.domain.model.Host
 import io.github.f_e_n_y_x.nebula.domain.model.HostCommand
 import io.github.f_e_n_y_x.nebula.domain.model.HostCommands
 import io.github.f_e_n_y_x.nebula.ui.HostActionsViewModel
@@ -153,6 +156,46 @@ fun WakeOverlay(hostName: String, gameName: String?, state: WakeState?, onCancel
             LaunchedEffect(state::class) { runCatching { focus.requestFocus() } }
         }
     }
+}
+
+/**
+ * The PC isn't answering (asleep, off, or not on this network): says so, with Wake when it can be
+ * woken and Retry, instead of an empty screen. The caller draws [WakeOverlay] for [vm].
+ */
+@Composable
+fun HostUnreachable(host: Host, vm: HostActionsViewModel, note: String, other: String, onOther: () -> Unit) {
+    val s = Nebula.scale
+    val t = Nebula.type
+    val checking by vm.checking.collectAsStateWithLifecycle()
+    val focus = remember { FocusRequester() }
+    Column(
+        Modifier.fillMaxSize().background(NebulaColors.bg).statusBarsPadding().navigationBarsPadding()
+            .padding(s.dp(32)).verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(Icons.Outlined.Bedtime, null, tint = NebulaColors.textMuted, modifier = Modifier.size(s.dp(40)))
+        Spacer(Modifier.height(s.dp(18)))
+        Text("${host.name} isn't answering", style = t.title, color = NebulaColors.text, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(s.dp(10)))
+        Text(
+            "It may be asleep, turned off, or on another network. $note",
+            style = t.body, color = NebulaColors.textSecondary, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = s.dp(460)),
+        )
+        Spacer(Modifier.height(s.dp(24)))
+        Row(horizontalArrangement = Arrangement.spacedBy(s.dp(10))) {
+            if (host.canWake) NebulaButton("Wake", onClick = vm::wakeOnly, icon = Icons.Rounded.PowerSettingsNew, modifier = Modifier.focusRequester(focus))
+            NebulaButton(
+                if (checking) "Checking…" else "Retry", onClick = vm::retry, icon = Icons.Outlined.Refresh,
+                style = if (host.canWake) ButtonStyle.Secondary else ButtonStyle.Primary,
+                modifier = if (host.canWake) Modifier else Modifier.focusRequester(focus),
+            )
+        }
+        Spacer(Modifier.height(s.dp(12)))
+        NebulaButton(other, onClick = onOther, style = ButtonStyle.Ghost)
+    }
+    // TV: something must hold focus or the remote does nothing.
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 }
 
 /** The Nebula mark breathing inside a soft ring while the PC wakes. */

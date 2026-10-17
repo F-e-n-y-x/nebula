@@ -76,8 +76,14 @@ class NebulaEngine private constructor(context: Context) {
     /** The user's streaming settings (shared with V+). */
     val preferences = EnginePreferences(appContext)
 
-    /** Saved and discovered hosts, sorted by name. Starts with the saved list in UNKNOWN state. */
-    val hosts: StateFlow<List<Host>> = repository.hosts
+    /**
+     * Saved and discovered hosts, sorted by name. The first emission is the saved list (in UNKNOWN
+     * state), once it has been read: nothing is emitted before, so callers never see a false "no PCs".
+     */
+    val hosts: Flow<List<Host>> = repository.hosts
+
+    /** The hosts now; empty until the saved list has been read. */
+    val hostList: List<Host> get() = repository.hostList
 
     init {
         scope.launch { repository.load() }
@@ -171,6 +177,9 @@ class NebulaEngine private constructor(context: Context) {
 
     /** The host's apps, re-fetched every 10 s while collected. Nova hosts add art and play stats. */
     fun apps(hostId: String): Flow<List<HostApp>> = repository.apps(hostId)
+
+    /** One fresh app-list fetch (live per-app commands); null when the host can't be reached. */
+    suspend fun fetchApps(hostId: String): List<HostApp>? = repository.loadApps(hostId)
 
     /** Rich metadata; Nova hosts only (null elsewhere). */
     suspend fun details(hostId: String, appId: String): AppDetails? = repository.appDetails(hostId, appId)
@@ -295,7 +304,7 @@ class NebulaEngine private constructor(context: Context) {
             if (hdr && av1Hdr) formats = formats or MoonBridge.VIDEO_FORMAT_AV1_MAIN10
         }
 
-        val caps = repository.hosts.value.firstOrNull { it.id == hostId }?.novaCapabilities
+        val caps = repository.hostList.firstOrNull { it.id == hostId }?.novaCapabilities
         // Hosts from Nova phase 1 on list the caller's permissions and advertise mic/clipboard as
         // features; older hosts don't, so for them the stream handshake alone decides.
         val phase1 = caps?.permissions != null

@@ -81,6 +81,19 @@ class HostActionsViewModel(private val c: AppContainer, val hostId: String, priv
         }
     }
 
+    private val _checking = MutableStateFlow(false)
+    /** True while [retry] asks the host again. */
+    val checking = _checking.asStateFlow()
+
+    /** Asks the host again now; its games reload as soon as it answers. */
+    fun retry() {
+        if (_checking.value) return
+        viewModelScope.launch {
+            _checking.value = true
+            try { c.hosts.refresh(hostId) } finally { _checking.value = false }
+        }
+    }
+
     fun retryWake() {
         wakeJob?.cancel()
         _wake.value = null
