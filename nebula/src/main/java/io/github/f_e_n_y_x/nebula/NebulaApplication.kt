@@ -147,7 +147,11 @@ class NebulaApplication : Application(), SingletonImageLoader.Factory {
         super.onCreate()
         // The frame generation device check runs in its own process and needs none of the app.
         if (io.github.f_e_n_y_x.nebula.framegen.FramegenAppSetup.isSelfTestProcess()) return
+        // First, so a crash while building the app graph is reported too.
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val reports = io.github.f_e_n_y_x.nebula.diagnostics.CrashReports.install(this, scope)
         container = AppContainer(this)
+        reports.startUploads(scope, container.hosts.observeHosts(), container.hosts::sendReport)
         io.github.f_e_n_y_x.nebula.framegen.FramegenAppSetup.onAppStart(this)
         // Foreground / background for the whole app (not per activity, so rotation doesn't count).
         androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {

@@ -32,6 +32,7 @@ object NovaApi {
     const val APPS = "nova/v1/apps"
     const val COMMANDS = "nova/v1/commands"
     const val RUNNING = "nova/v1/running"
+    const val REPORTS = "nova/v1/reports"
 
     fun details(novaId: String) = "nova/v1/apps/$novaId/details"
     fun profile(novaId: String) = "nova/v1/apps/$novaId/profile"

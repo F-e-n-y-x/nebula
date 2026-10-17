@@ -202,6 +202,18 @@ class HostRepositoryTest {
         assertNull(repo.appProfile(id, "999"))
     }
 
+    @Test fun `reports post to the nova reports api and fail softly`() = runTest {
+        val repo = repo()
+        val id = repo.addPaired()
+        assertFalse(repo.sendReport(id, "{}")) // host without the endpoint (null reply)
+        backend.novaPostReplies = mapOf(NovaApi.REPORTS to """{"stored":"x.json"}""")
+        assertTrue(repo.sendReport(id, """{"kind":"crash"}"""))
+        assertEquals(NovaApi.REPORTS to """{"kind":"crash"}""", backend.posted.last())
+        backend.postRefusal = io.github.fenyx.nebula.engine.HostRefusedException("too many reports", 429)
+        assertFalse(repo.sendReport(id, "{}"))
+        assertFalse(repo.sendReport("unknown", "{}"))
+    }
+
     @Test fun `hosts without app_profiles have no game profile`() = runTest {
         backend.apps = listOf(NvApp("Dota 2", 881, false))
         backend.novaJson = mapOf(

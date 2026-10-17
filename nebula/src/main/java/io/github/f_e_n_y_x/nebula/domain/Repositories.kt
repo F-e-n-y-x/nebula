@@ -63,6 +63,8 @@ interface HostRepository {
     /** Changes one of [gameId]'s PC settings; returns what the PC now has. Failure messages are ready to show. */
     suspend fun setGameProfile(hostId: String, gameId: String, change: io.github.f_e_n_y_x.nebula.domain.HostProfileChange): Result<io.github.f_e_n_y_x.nebula.domain.HostGameProfile> =
         Result.failure(UnsupportedOperationException("This PC has no game settings."))
+    /** Sends a crash/error report (JSON object) to a paired Nova host; false when it didn't take it. */
+    suspend fun sendReport(hostId: String, json: String): Boolean = false
     /** Keep watching the network for hosts while the app is visible (onStart / onStop). */
     fun startWatching() {}
     fun stopWatching() {}

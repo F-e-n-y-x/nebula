@@ -115,6 +115,6 @@ class ConnectionTimeline(
         }
 
         /** The process-wide timeline the engine and the session recorder write to. */
-        val shared = ConnectionTimeline(log = { android.util.Log.i("NebulaDiag", it) })
+        val shared = ConnectionTimeline(log = { android.util.Log.i("NebulaDiag", it); CrashReports.shared?.event(it) })
     }
 }
