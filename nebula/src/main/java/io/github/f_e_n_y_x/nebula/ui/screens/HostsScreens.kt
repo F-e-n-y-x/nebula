@@ -398,11 +398,18 @@ fun PairScreen(container: AppContainer, nav: Navigator, hostId: String) {
                         }
                     }
                     Spacer(Modifier.height(s.dp(28)))
-                    Steps(listOf(
-                        "On your PC, open Nova's web UI and go to Pair a device.",
-                        "Enter this PIN. Nova fills in this device's name for you.",
-                        "Keep this screen open. It moves on by itself.",
-                    ))
+                    // Before pairing Nebula can't tell Nova from Sunshine (the probe needs the pairing).
+                    Steps(
+                        if (host?.isNova == true) listOf(
+                            "On your PC, open Nova's web UI and go to Pair a device.",
+                            "Enter this PIN. Nova fills in this device's name for you.",
+                            "Keep this screen open. It moves on by itself.",
+                        ) else listOf(
+                            "On your PC, open its streaming host's web UI: Pair a device in Nova, or the PIN tab in Sunshine.",
+                            "Enter this PIN there.",
+                            "Keep this screen open. It moves on by itself, or gives up after 2 minutes.",
+                        ),
+                    )
                     Spacer(Modifier.height(s.dp(20)))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         val pulse = rememberInfiniteTransition(label = "wait").animateFloat(0.35f, 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "a")

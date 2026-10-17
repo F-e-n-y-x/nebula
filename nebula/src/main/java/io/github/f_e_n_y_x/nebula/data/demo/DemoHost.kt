@@ -257,7 +257,7 @@ class DemoHost(private val context: Context) {
         override fun observeGames(hostId: String): Flow<List<Game>> =
             kotlinx.coroutines.flow.combine(hosts, running) { list, r ->
                 val down = list.firstOrNull { it.id == hostId }?.status == HostStatus.OFFLINE
-                if (hostId == HOST_ID && !(noSavedList && down)) entries.map { it.game.copy(running = it.game.id == r?.gameId) } else emptyList()
+                if (hostId == HOST_ID && !(noSavedList && down)) entries.map { it.game.copy(running = !down && it.game.id == r?.gameId) } else emptyList()
             }
         override suspend fun details(hostId: String, gameId: String): GameDetails? = entries.firstOrNull { it.game.id == gameId }?.details
     }

@@ -1,5 +1,7 @@
 package io.github.f_e_n_y_x.nebula.ui.tv
 
+import io.github.f_e_n_y_x.nebula.domain.HostGating
+
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -218,7 +220,7 @@ private fun TvHero(ui: HomeUi, g: Game, onPlay: () -> Unit, onDetails: () -> Uni
     val context = LocalContext.current
     val cont = ui.continueItems.firstOrNull { it.game.id == g.id }
     val kicker = when {
-        g.running -> "Running on ${ui.host?.name ?: "your PC"}"
+        HostGating.isRunning(g, ui.host) -> "Running on ${ui.host?.name ?: "your PC"}"
         cont?.playedAtMs != null -> "Continue · ${relativeAgo(cont.playedAtMs / 1000)}"
         g.lastPlayedEpochS != null && ui.options.showPlaytime -> "Last played · ${relativeAgo(g.lastPlayedEpochS)}"
         g.kind == GameKind.DESKTOP -> "Desktop"
@@ -242,7 +244,7 @@ private fun TvHero(ui: HomeUi, g: Game, onPlay: () -> Unit, onDetails: () -> Uni
         Text(meta.ifBlank { " " }, style = TvType.meta, color = NebulaColors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            TvActionButton("Play", onPlay, subtitle = modeLabel(context, ui.focusedMode, ui.settings), icon = Icons.Rounded.PlayArrow, primary = true)
+            TvActionButton(HostGating.playAction(g, ui.host).label, onPlay, subtitle = modeLabel(context, ui.focusedMode, ui.settings), icon = Icons.Rounded.PlayArrow, primary = true)
             TvActionButton("Details", onDetails, icon = Icons.Outlined.Info, modifier = Modifier.heightIn(min = 56.dp))
             val fav = g.id in ui.favouriteIds
             TvActionButton(

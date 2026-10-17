@@ -124,7 +124,7 @@ class EngineHostRepository(private val engine: NebulaEngine, private val display
                         PairingFailure.WRONG_PIN -> "The PIN didn't match. Try again and enter the new PIN."
                         PairingFailure.HOST_BUSY -> "The PC is streaming to another device. End that stream first."
                         PairingFailure.ALREADY_IN_PROGRESS -> "The PC is already pairing with another device."
-                        PairingFailure.UNREACHABLE -> "Couldn't reach the PC. Check that it's on and on the same network."
+                        PairingFailure.UNREACHABLE -> "The PC isn't answering. Check that it's on, awake and on the same network as this device, then try again."
                         PairingFailure.UNKNOWN_HOST -> "This PC is no longer in the list."
                         PairingFailure.FAILED -> st.message ?: "Pairing failed."
                     },

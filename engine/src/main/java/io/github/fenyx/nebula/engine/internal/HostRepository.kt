@@ -317,14 +317,13 @@ class HostRepository(
             return@flow
         }
         try {
-            if (details.activeAddress == null) {
-                val fresh = backend.poll(details)
-                if (fresh == null) {
-                    emit(PairingState.Failed(PairingFailure.UNREACHABLE))
-                    return@flow
-                }
-                synchronized(details) { details.update(fresh) }
+            // Always ask first: a PIN for a PC that's asleep could never be entered.
+            val fresh = backend.poll(details)
+            if (fresh == null) {
+                emit(PairingState.Failed(PairingFailure.UNREACHABLE))
+                return@flow
             }
+            synchronized(details) { details.update(fresh) }
             if (backend.isPaired(details) && details.serverCert != null) {
                 markPaired(details, null, null)
                 emit(PairingState.Paired)

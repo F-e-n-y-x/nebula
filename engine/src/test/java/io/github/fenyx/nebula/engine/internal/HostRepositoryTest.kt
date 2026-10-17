@@ -340,4 +340,11 @@ class HostRepositoryTest {
         backend.pairGate = null
         assertEquals(PairingState.Paired, withContext(Dispatchers.Default) { repo.pair(id).toList().last() })
     }
+
+    @Test fun `an offline pc gets no pin, even with a last known address`() = runTest {
+        val repo = repo()
+        val id = repo.addManually("192.168.1.5").id // has an active address now
+        backend.online = false
+        assertEquals(listOf(PairingState.Failed(PairingFailure.UNREACHABLE)), repo.pair(id).toList())
+    }
 }

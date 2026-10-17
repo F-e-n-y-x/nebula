@@ -73,6 +73,7 @@ import io.github.f_e_n_y_x.nebula.domain.model.Game
 import io.github.f_e_n_y_x.nebula.domain.model.GameKind
 import io.github.f_e_n_y_x.nebula.domain.model.Host
 import io.github.f_e_n_y_x.nebula.domain.HomeLayout
+import io.github.f_e_n_y_x.nebula.domain.HostGating
 import io.github.f_e_n_y_x.nebula.ui.LocalLibraryPane
 import io.github.f_e_n_y_x.nebula.ui.tv.TvHomeScreen
 import io.github.f_e_n_y_x.nebula.ui.LibraryUi
@@ -214,14 +215,15 @@ private fun SpotlightLibrary(
             }
             Spacer(Modifier.weight(1f))
             Column(Modifier.widthIn(max = s.dp(560))) {
+                val running = HostGating.isRunning(focused, ui.host)
                 val eyebrow = when {
-                    focused.running -> "RUNNING ON ${ui.host?.name?.uppercase() ?: "HOST"}"
+                    running -> "RUNNING ON ${ui.host?.name?.uppercase() ?: "HOST"}"
                     focused.lastPlayedEpochS != null && ui.options.showPlaytime -> "LAST PLAYED · ${relativeAgo(focused.lastPlayedEpochS)!!.uppercase()}"
                     focused.kind == GameKind.DESKTOP -> "DESKTOP"
                     else -> "IN YOUR LIBRARY"
                 }
                 // Short screens: the Now playing strip already says it runs; the line would crowd it.
-                if (!(compactHeight && focused.running)) {
+                if (!(compactHeight && running)) {
                     Text(eyebrow, style = t.eyebrow, color = NebulaColors.accentText)
                     Spacer(Modifier.height(s.dp(10)))
                 }
@@ -234,7 +236,7 @@ private fun SpotlightLibrary(
                 Spacer(Modifier.height(s.dp(if (compactHeight) 14 else 20)))
                 Row(horizontalArrangement = Arrangement.spacedBy(s.dp(12)), verticalAlignment = Alignment.CenterVertically) {
                     NebulaButton(
-                        text = "Play", sublabel = modeLabel(ctx, ui.focusedMode, ui.settings), icon = Icons.Rounded.PlayArrow,
+                        text = HostGating.playAction(focused, ui.host).label, sublabel = modeLabel(ctx, ui.focusedMode, ui.settings), icon = Icons.Rounded.PlayArrow,
                         onClick = { onPlay(focused) }, modifier = Modifier.focusRequester(playRequester),
                     )
                     NebulaButton(text = "Details", icon = Icons.Outlined.Info, style = ButtonStyle.Secondary, onClick = { onDetails(focused) })
@@ -377,7 +379,7 @@ private fun PortraitLibrary(
                     Spacer(Modifier.height(s.dp(14)))
                     Row(horizontalArrangement = Arrangement.spacedBy(s.dp(10)), verticalAlignment = Alignment.CenterVertically) {
                         NebulaButton(
-                            text = "Play", sublabel = modeLabel(ctx, ui.focusedMode, ui.settings), icon = Icons.Rounded.PlayArrow,
+                            text = HostGating.playAction(focused, ui.host).label, sublabel = modeLabel(ctx, ui.focusedMode, ui.settings), icon = Icons.Rounded.PlayArrow,
                             onClick = { onPlay(focused) }, modifier = Modifier.weight(1f),
                         )
                         NebulaButton(text = "Details", style = ButtonStyle.Secondary, onClick = { onDetails(focused) })
