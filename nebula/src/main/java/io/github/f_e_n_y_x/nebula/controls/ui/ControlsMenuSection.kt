@@ -194,7 +194,7 @@ fun ControlsSettingsSection(onOpenEditor: () -> Unit) {
     Column(Modifier.widthIn(max = s.dp(720)), verticalArrangement = Arrangement.spacedBy(s.dp(10))) {
         io.github.f_e_n_y_x.nebula.ui.components.SectionTitle("Layout and profiles")
         Text(
-            "Place, resize and rebind buttons, sticks, D-pads, triggers, touchpads, combos and macros. Save layouts as profiles, pick one per game from the stream menu, and import V+ Crown profiles.",
+            "Place, resize and rebind buttons, sticks, D-pads, triggers, touchpads, combos and macros. Save layouts as profiles, pick one per game from the stream menu, and import profiles made in other streaming apps.",
             style = Nebula.type.label, color = NebulaColors.textMuted,
         )
         Text("Default controls", style = Nebula.type.label, color = NebulaColors.textSecondary)

@@ -504,7 +504,7 @@ private fun Footer(actions: StreamMenuActions, onQuit: () -> Unit, quitLabel: St
 private fun OverlayTransparency(opacity: Int, onOpacity: (Int) -> Unit) {
     val s = Nebula.scale
     val transparency = 100 - opacity
-    MenuSetting("Overlay transparency · keyboard, controls, mouse bar, float ball, stats") {
+    MenuSetting("Overlay transparency · keyboard, controls, mouse bar, floating button, stats") {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(s.dp(8))) {
             NebulaButton("−", onClick = { onOpacity(opacity + STEP) }, style = ButtonStyle.Secondary, modifier = Modifier.semantics { contentDescription = "Less transparent" })
             SliderField(

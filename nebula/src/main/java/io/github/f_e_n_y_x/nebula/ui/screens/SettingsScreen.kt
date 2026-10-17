@@ -43,7 +43,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.focus.onFocusChanged
 import io.github.f_e_n_y_x.nebula.settings.LegacyPrefs
-import io.github.f_e_n_y_x.nebula.settings.searchSettings
 import androidx.compose.material.icons.outlined.NetworkCheck
 import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material.icons.outlined.Videocam
@@ -97,21 +96,16 @@ import io.github.f_e_n_y_x.nebula.ui.components.nebulaClickable
 import io.github.f_e_n_y_x.nebula.ui.theme.Nebula
 import io.github.f_e_n_y_x.nebula.ui.theme.NebulaColors
 
+/** Seven everyday sections, then Advanced for everything else. [group] is the search group shown in it. */
 private enum class SettingsSection(val title: String, val summary: String, val icon: ImageVector, val group: String?) {
-    Stream("Stream", "Resolution, frame rate, bitrate, codec, frame pacing", Icons.Outlined.Videocam, "stream"),
-    Display("Display", "Fit, fill or stretch, HDR, image position, rotation", Icons.Outlined.Tv, "display"),
-    Audio("Audio & microphone", "Surround, host audio, microphone", Icons.Outlined.GraphicEq, "audio"),
-    Input("Touch, mouse & keyboard", "Trackpad or direct touch, mouse modes, shortcuts", Icons.Outlined.Mouse, "input"),
-    Gamepads("Gamepads", "Controllers, rumble, gyro, remapping", Icons.Outlined.Gamepad, "gamepads"),
-    Osc("On-screen controls", "Virtual gamepad buttons and layout", Icons.Outlined.TouchApp, "osc"),
-    Overlay("Stats & stream menu", "Performance overlay, in-stream menu", Icons.Outlined.QueryStats, "interface"),
-    Network("Host & network", "Packet size, host audio, Wake-on-LAN, VPN", Icons.Outlined.NetworkCheck, "host"),
+    Stream("Stream", "Resolution, frame rate, bitrate, default screen", Icons.Outlined.Videocam, "stream"),
+    Display("Display", "Fit or fill, HDR, rotation, stats overlay", Icons.Outlined.Tv, "display"),
+    Controls("Controls & input", "Touch, mouse, keyboard, controllers, on-screen controls", Icons.Outlined.Gamepad, "input"),
+    Audio("Audio", "Speakers, sound on the PC, microphone", Icons.Outlined.GraphicEq, "audio"),
     FrameGen("Frame generation", "Lossless Scaling engine, upscaling", Icons.Outlined.AutoAwesome, "framegen"),
-    Notifications("Notifications", "Games left running on your PC", Icons.Outlined.Notifications, null),
-    Library("Library & artwork", "Home style, details, playtime, image quality, art cache", Icons.Outlined.PhotoLibrary, null),
-    Advanced("Advanced", "Backup, restore and everything else", Icons.Outlined.Tune, "advanced"),
-    Diagnostics("Diagnostics", "Capability report, controller test, stick calibration, logs", Icons.Outlined.MonitorHeart, null),
-    About("About", "Version, updates, licenses, credits", Icons.Outlined.Info, null),
+    Library("Library & notifications", "Home style, game pages, artwork, running-game reminders", Icons.Outlined.PhotoLibrary, null),
+    About("About", "Version, updates, diagnostics, licences", Icons.Outlined.Info, null),
+    Advanced("Advanced", "Every other option, backup and restore", Icons.Outlined.Tune, "advanced"),
 }
 
 @Composable
@@ -120,8 +114,10 @@ fun SettingsScreen(container: AppContainer, nav: Navigator, initialSection: Stri
     val settings by vm.settings.collectAsStateWithLifecycle()
     val form = Nebula.form
     val s = Nebula.scale
-    val twoPane = form.widthDp >= 720
+    // Two panes only with room for both (tablet, TV); a landscape phone gets the full width.
+    val twoPane = form.widthDp >= 900 || form.isTv
     val initial = SettingsSection.entries.firstOrNull { it.name.equals(initialSection, ignoreCase = true) }
+        ?: legacySectionAlias[initialSection?.lowercase()]
     var open by remember { mutableStateOf(initial ?: if (twoPane) SettingsSection.Stream else null) }
     // Single pane: Back closes the open section before leaving Settings.
     BackHandler(enabled = !twoPane && open != null) { open = null }
@@ -186,61 +182,83 @@ private fun SectionRow(sec: SettingsSection, selected: Boolean, onClick: () -> U
     }
 }
 
+/** Old section names (deep links, QA) → where those settings live now. */
+private val legacySectionAlias = mapOf(
+    "input" to SettingsSection.Controls, "gamepads" to SettingsSection.Controls, "osc" to SettingsSection.Controls,
+    "overlay" to SettingsSection.Display, "network" to SettingsSection.Advanced, "notifications" to SettingsSection.Library,
+    "diagnostics" to SettingsSection.About,
+)
+
 @Composable
 private fun SectionBody(sec: SettingsSection, settings: StreamSettings, vm: SettingsViewModel, nav: Navigator) {
     val update: ((StreamSettings) -> StreamSettings) -> Unit = { vm.update(it) }
     val s = Nebula.scale
+    val tv = Nebula.form.isTv
+    val gap = s.dp(26)
     Text(sec.title, style = Nebula.type.title, color = NebulaColors.text)
     Spacer(Modifier.height(s.dp(6)))
     Text(sec.summary, style = Nebula.type.secondary, color = NebulaColors.textSecondary)
     Spacer(Modifier.height(s.dp(24)))
+    @Composable fun Rows(section: String) = SettingsLayout.everydayRows(section, tv).takeIf { it.isNotEmpty() }?.let {
+        LegacySettingsList(section, it, sectionHeaders = false)
+    }
     when (sec) {
-        SettingsSection.Stream -> {
-            StreamSection(settings, update)
-            Spacer(Modifier.height(s.dp(26)))
-            LegacySettingsList("stream")
-        }
+        SettingsSection.Stream -> StreamSection(settings, update)
         SettingsSection.Display -> {
             ScalingSection()
             Spacer(Modifier.height(s.dp(12)))
-            LegacySettingsList("display")
+            Rows("display")
+            Spacer(Modifier.height(gap))
+            StatsOverlaySection()
+        }
+        SettingsSection.Controls -> {
+            if (!tv) {
+                SectionTitle("Touch")
+                Rows("touch")
+                Spacer(Modifier.height(s.dp(12)))
+                VirtualMouseSection()
+                Spacer(Modifier.height(gap))
+            }
+            SectionTitle("Mouse and clipboard")
+            Rows("input")
+            Spacer(Modifier.height(gap))
+            PcKeyboardSection()
+            Spacer(Modifier.height(gap))
+            SectionTitle("Controllers")
+            Rows("gamepads")
+            Spacer(Modifier.height(s.dp(12)))
+            GamepadFeedbackSection()
+            if (!tv) {
+                Spacer(Modifier.height(gap))
+                SectionTitle("On-screen controls")
+                Rows("osc")
+                Spacer(Modifier.height(s.dp(12)))
+                io.github.f_e_n_y_x.nebula.controls.ui.ControlsSettingsSection(onOpenEditor = { nav.push(io.github.f_e_n_y_x.nebula.ui.Route.ControlsEditor()) })
+            }
+        }
+        SettingsSection.Audio -> Rows("audio")
+        SettingsSection.FrameGen -> io.github.f_e_n_y_x.nebula.framegen.FramegenSettingsSection()
+        SettingsSection.Library -> {
+            LibrarySection(vm)
+            Spacer(Modifier.height(gap))
+            NotificationsSection()
         }
         SettingsSection.About -> {
             AboutSection()
             UpdateSection()
-        }
-        SettingsSection.Library -> LibrarySection(vm)
-        SettingsSection.Notifications -> NotificationsSection()
-        SettingsSection.Diagnostics -> io.github.f_e_n_y_x.nebula.diagnostics.ui.DiagnosticsHub()
-        SettingsSection.Input -> {
-            VirtualMouseSection()
-            Spacer(Modifier.height(s.dp(12)))
-            PcKeyboardSection()
-            Spacer(Modifier.height(s.dp(12)))
-            LegacySettingsList("input")
-        }
-        SettingsSection.Overlay -> {
-            StatsOverlaySection()
-            Spacer(Modifier.height(s.dp(12)))
-            LegacySettingsList("interface")
-        }
-        SettingsSection.Gamepads -> {
-            GamepadFeedbackSection()
-            Spacer(Modifier.height(s.dp(12)))
-            LegacySettingsList("gamepads")
-        }
-        SettingsSection.Osc -> {
-            io.github.f_e_n_y_x.nebula.controls.ui.ControlsSettingsSection(onOpenEditor = { nav.push(io.github.f_e_n_y_x.nebula.ui.Route.ControlsEditor()) })
-            Spacer(Modifier.height(s.dp(12)))
-            LegacySettingsList("osc")
+            Spacer(Modifier.height(gap))
+            SectionTitle("Diagnostics")
+            io.github.f_e_n_y_x.nebula.diagnostics.ui.DiagnosticsHub()
         }
         SettingsSection.Advanced -> {
+            Text("Rarely needed. The defaults suit most setups.", style = Nebula.type.label, color = NebulaColors.textMuted)
+            Spacer(Modifier.height(s.dp(12)))
+            LegacySettingsList("advanced", SettingsLayout.advancedRows("advanced", tv), sectionHeaders = false)
+            Spacer(Modifier.height(s.dp(12)))
             BackgroundSection()
             Spacer(Modifier.height(s.dp(12)))
-            LegacySettingsList("advanced")
+            AdvancedGroups()
         }
-        SettingsSection.FrameGen -> io.github.f_e_n_y_x.nebula.framegen.FramegenSettingsSection()
-        else -> LegacySettingsList(sec.group!!)
     }
 }
 
@@ -269,12 +287,13 @@ private fun SearchField(query: String, onChange: (String) -> Unit) {
 @Composable
 private fun SearchResults(query: String) {
     val s = Nebula.scale
-    val hits = remember(query) { searchSettings(query).filter { it.key !in nativeKeys && it.group != "about" } }
+    val tv = Nebula.form.isTv
+    val hits = remember(query) { SettingsLayout.search(query, tv) }
     Column(verticalArrangement = Arrangement.spacedBy(s.dp(10))) {
         Text(if (hits.isEmpty()) "No settings match \"$query\"" else "${hits.size} settings", style = Nebula.type.secondary, color = NebulaColors.textSecondary)
         hits.groupBy { it.group }.forEach { (group, specs) ->
-            val sec = SettingsSection.entries.firstOrNull { it.group == group }
-            LegacySettingsList(group, specs, header = sec?.title ?: group)
+            val title = SettingsLayout.advancedGroups.firstOrNull { it.first == group }?.second ?: group
+            LegacySettingsList(group, specs, header = title, sectionHeaders = false)
         }
     }
 }
@@ -315,38 +334,6 @@ private fun VirtualMouseSection() {
     }
 }
 
-/** A whole section that isn't built yet. */
-@Composable
-internal fun ComingBanner(title: String, text: String) {
-    val s = Nebula.scale
-    val shape = RoundedCornerShape(s.dp(14))
-    Column(
-        Modifier.widthIn(max = s.dp(720)).fillMaxWidth().background(NebulaColors.accentTint, shape).border(1.dp, NebulaColors.accent.copy(alpha = 0.5f), shape).padding(s.dp(16)),
-        verticalArrangement = Arrangement.spacedBy(s.dp(4)),
-    ) {
-        Text(title, style = Nebula.type.bodyStrong, color = NebulaColors.text)
-        Text(text, style = Nebula.type.label, color = NebulaColors.textSecondary)
-    }
-}
-
-/** One feature that isn't built yet, in Nebula's own sections. */
-@Composable
-internal fun ComingRow(title: String, badge: String, why: String) {
-    val s = Nebula.scale
-    Row(
-        Modifier.fillMaxWidth().background(NebulaColors.surface, RoundedCornerShape(s.dp(12))).padding(horizontal = s.dp(16), vertical = s.dp(12))
-            .semantics(mergeDescendants = true) { },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f).alpha(0.62f)) {
-            Text(title, style = Nebula.type.bodyStrong, color = NebulaColors.text)
-            Text(why, style = Nebula.type.label, color = NebulaColors.textMuted)
-        }
-        Spacer(Modifier.width(s.dp(12)))
-        Pill(badge, color = NebulaColors.accentText, background = NebulaColors.accentTint)
-    }
-}
-
 /** Stats overlay: live preview, layout, position, size, transparency and metrics. */
 @Composable
 private fun StatsOverlaySection() {
@@ -371,11 +358,11 @@ private fun GamepadFeedbackSection() {
     val rumble = remember(tick) { io.github.f_e_n_y_x.nebula.settings.RumbleSettings.read(prefs.prefs.all) }
     val gyro = remember { ctx.getSystemService(android.hardware.SensorManager::class.java)?.getDefaultSensor(android.hardware.Sensor.TYPE_GYROSCOPE) != null }
     Column(Modifier.widthIn(max = s.dp(720)), verticalArrangement = Arrangement.spacedBy(s.dp(14))) {
-        SectionTitle("Gyro")
+        SectionTitle("Motion (gyro)")
         MotionControls(prefs, motion, hostHasMotion = null, phoneHasGyro = gyro)
         SectionTitle("Rumble")
         RumbleControls(prefs, rumble, hostNote = null)
-        Text("Controller light bars follow the game on Android 12 and later. Adaptive triggers and DualSense haptics are coming in 0.4.", style = Nebula.type.label, color = NebulaColors.textMuted)
+        Text("Controller light bars follow the game on Android 12 and later.", style = Nebula.type.label, color = NebulaColors.textMuted)
     }
 }
 
@@ -392,7 +379,7 @@ private fun PcKeyboardSection() {
     var style by remember { mutableStateOf(kb.style()) }
     Column(Modifier.widthIn(max = s.dp(720)), verticalArrangement = Arrangement.spacedBy(s.dp(14))) {
         SectionTitle("PC keyboard")
-        Setting("The keyboard gesture opens", "Three-finger tap, the float ball and the mouse bar's keyboard button. Both stay in the stream menu.") {
+        Setting("The keyboard gesture opens", "Three-finger tap, the floating button and the mouse bar's keyboard button. Both stay in the stream menu.") {
             Segmented(KeyboardKind.entries.map { it.label to it }, kind) { k -> kind = k; prefs.put(StreamUiPrefs.KEYBOARD_KIND_KEY, k.id) }
         }
         Setting(
@@ -407,7 +394,7 @@ private fun PcKeyboardSection() {
         ) {
             Segmented(io.github.f_e_n_y_x.nebula.input.KeyboardStyle.entries.map { it.label to it }, style) { st -> style = st; kb.setStyle(st) }
         }
-        Setting("Overlay transparency", "How see-through the PC keyboard, on-screen controls, mouse bar and float ball are. Also in the stream menu.") {
+        Setting("Overlay transparency", "How see-through the PC keyboard, on-screen controls, mouse bar and floating button are. Also in the stream menu.") {
             SliderField(
                 label = "Overlay transparency", value = (100 - opacity).toFloat(), range = 0f..90f, step = 5f, unit = "%",
                 onValueChange = { v -> opacity = 100 - v.roundToInt(); io.github.f_e_n_y_x.nebula.settings.setOverlayOpacity(ctx, opacity) },
@@ -492,13 +479,7 @@ private fun StreamSection(st: StreamSettings, update: ((StreamSettings) -> Strea
         }
         val nativeHz = remember { io.github.fenyx.nebula.engine.DisplayRefresh.nativeHz(ctx) }
         Setting("Frame rate", "Native is this screen's highest refresh rate ($nativeHz Hz). Higher than the screen can show doesn't look smoother.") {
-            Column(verticalArrangement = Arrangement.spacedBy(s.dp(12))) {
-                Segmented(io.github.fenyx.nebula.engine.DisplayRefresh.frameRateChoices(nativeHz), st.fps) { f -> update { it.copy(fps = f) } }
-                SliderField(
-                    label = "Exact frame rate", value = st.fps.toFloat(), range = 10f..240f, step = 1f, unit = "fps",
-                    onValueChange = { v -> update { it.copy(fps = v.roundToInt()) } },
-                )
-            }
+            Segmented(io.github.fenyx.nebula.engine.DisplayRefresh.frameRateChoices(nativeHz), st.fps) { f -> update { it.copy(fps = f) } }
         }
         Setting("Bitrate", "Higher looks sharper; lower copes better with weak Wi-Fi.") {
             SliderField(
@@ -579,13 +560,15 @@ internal fun Setting(title: String, help: String, control: @Composable () -> Uni
 }
 
 @Composable
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 internal fun <T> Segmented(options: List<Pair<String, T>>, selected: T, modifier: Modifier = Modifier, onSelect: (T) -> Unit) {
     val s = Nebula.scale
     val outer = RoundedCornerShape(s.dp(12))
-    Row(
-        modifier.horizontalScroll(rememberScrollState())
-            .background(NebulaColors.surface, outer).border(1.dp, NebulaColors.controlBorder, outer).padding(s.dp(4)),
+    // Wraps onto more lines rather than clipping options off the edge.
+    FlowRow(
+        modifier.background(NebulaColors.surface, outer).border(1.dp, NebulaColors.controlBorder, outer).padding(s.dp(4)),
         horizontalArrangement = Arrangement.spacedBy(s.dp(4)),
+        verticalArrangement = Arrangement.spacedBy(s.dp(4)),
     ) {
         options.forEach { (label, value) ->
             val on = value == selected
