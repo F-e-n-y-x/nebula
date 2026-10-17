@@ -160,10 +160,12 @@ data class QuickTileState(
 
         fun framegen(s: FramegenPanelState): QuickTileState = QuickTileState(s.switchOn, s.label)
 
-        fun upscaler(mode: UpscalerMode, locked: Boolean): QuickTileState = when {
+        /** [running]: the mode the stream's upscaler runs now (null: none, or not streaming). */
+        fun upscaler(mode: UpscalerMode, locked: Boolean, running: UpscalerMode? = mode): QuickTileState = when {
             locked -> QuickTileState(false, "Locked", enabled = false, reason = "The upscaler is off while frame generation is set up for this stream.")
             mode == UpscalerMode.OFF -> QuickTileState(false, "Off")
-            else -> QuickTileState(true, upscalerShort(mode))
+            running == null || running == UpscalerMode.OFF -> QuickTileState(true, "Not running")
+            else -> QuickTileState(true, upscalerShort(running))
         }
 
         fun gyro(mode: GyroMode): QuickTileState = QuickTileState(

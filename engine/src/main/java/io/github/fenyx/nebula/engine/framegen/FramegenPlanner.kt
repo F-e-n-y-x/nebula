@@ -85,6 +85,19 @@ object FramegenPlanner {
         )
     }
 
+    /**
+     * The frame rate to ask the host for when [requested] is the user's rate. Doubling needs a
+     * stream of at most 60 fps, and the default rate on a 120 Hz phone is 120, so frame generation
+     * never ran there. When doubling a lower rate would run ([planAt] plans one), ask for that
+     * instead: 120 → 60 streamed, 120 on screen; 144 → 60; 90 → 45. Otherwise [requested].
+     */
+    fun streamFps(requested: Int, planAt: (Int) -> FramegenPlan): Int {
+        if (requested <= MAX_DOUBLING_INPUT_FPS) return requested
+        val half = minOf(requested / 2, MAX_DOUBLING_INPUT_FPS)
+        val rt = (planAt(half) as? FramegenPlan.On)?.runtime ?: return requested
+        return if (rt.presentationFps > rt.inputFps) half else requested
+    }
+
     /** The display rate a stream wants: doubled while regular frame generation will run. */
     fun presentationFps(plan: FramegenPlan, inputFps: Int): Int =
         (plan as? FramegenPlan.On)?.runtime?.presentationFps ?: inputFps

@@ -23,6 +23,8 @@ data class PostProcessStats(
     val upscalerLabel: String = "Off",
     val upscaleMs: Float = 0f,
     val upscaleOut: String = "",
+    /** Why the chosen upscaler isn't running this stream (HDR, frame generation…), if it isn't. */
+    val upscalerNote: String? = null,
 ) {
     /** Frame generation is set up for this stream, so the quick toggle can pause and resume it. */
     val framegenArmed: Boolean get() = framegen != FramegenState.OFF

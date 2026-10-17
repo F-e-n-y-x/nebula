@@ -100,7 +100,12 @@ class FramegenPanelStateTest {
     }
 
     @Test fun `no engine, off and not running`() {
-        assertEquals(Status.NO_ENGINE, state(post = null, config = FramegenConfig(enabled = true)).status)
+        val noDll = state(post = null, config = FramegenConfig(enabled = true))
+        assertEquals(Status.NO_ENGINE, noDll.status)
+        assertEquals("Needs Lossless.dll", noDll.label)
+        assertTrue(noDll.detail, noDll.detail.contains("Import it"))
+        assertFalse(noDll.switchOn)
+        assertEquals(Toggle.REFUSE_NO_ENGINE, noDll.toggle(true))
         val off = state(post = null, config = on.copy(enabled = false))
         assertEquals(Status.OFF, off.status)
         assertEquals(Toggle.ENABLE, off.toggle(true))
@@ -120,5 +125,9 @@ class FramegenPanelStateTest {
         val free = state(post = PostProcessStats(framegen = FramegenState.OFF, upscaler = "sgsr1", upscalerLabel = "Snapdragon GSR 1", upscaleMs = 1.1f), config = on.copy(enabled = false), up = up)
         assertFalse(free.upscalerLocked)
         assertEquals("Snapdragon GSR 1 · 1.1 ms", free.upscalerNote)
+        val hdr = state(post = PostProcessStats(upscalerNote = "Upscaling is off for HDR streams (it works in 8-bit SDR)."), config = on.copy(enabled = false), up = up)
+        assertEquals("Not running this stream: Upscaling is off for HDR streams (it works in 8-bit SDR).", hdr.upscalerNote)
+        val later = state(post = PostProcessStats(), config = on.copy(enabled = false), up = up)
+        assertEquals("Not running this stream: it starts with the next stream.", later.upscalerNote)
     }
 }

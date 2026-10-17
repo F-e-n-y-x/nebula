@@ -45,6 +45,14 @@ class PostProcessStatsTest {
         assertEquals(0f, p.presentedFps)
     }
 
+    @Test fun `a chosen upscaler that isn't running says why`() {
+        val hdr = postProcessStats(FramegenStatus(), UpscalerStatus(requested = UpscalerMode.FSR1, offReason = "Upscaling is off for HDR streams (it works in 8-bit SDR)."))
+        assertEquals(UpscalerMode.OFF.id, hdr.upscaler)
+        assertEquals("Upscaling is off for HDR streams (it works in 8-bit SDR).", hdr.upscalerNote)
+        assertNull(postProcessStats(FramegenStatus(), UpscalerStatus(offReason = "Upscaling is off.")).upscalerNote)
+        assertNull(postProcessStats(FramegenStatus(), UpscalerStatus(UpscalerMode.FSR1, UpscalerMode.FSR1)).upscalerNote)
+    }
+
     @Test fun `upscaler line`() {
         val p = postProcessStats(FramegenStatus(), UpscalerStatus(UpscalerMode.SGSR1, UpscalerMode.SGSR1, 1920, 1080, 2560, 1440, 1.2f))
         assertEquals("Upscaler: Snapdragon GSR 1 · 1920×1080 → 2560×1440 · 1.2 ms", upscaleLine(p))

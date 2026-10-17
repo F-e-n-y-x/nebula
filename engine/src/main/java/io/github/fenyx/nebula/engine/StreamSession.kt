@@ -719,7 +719,8 @@ class StreamSession internal constructor(
             upscaler.onWindow()
             val mbps = bandwidth.update(MoonBridge.getRtpVideoBytesReceived(), System.nanoTime())
             latestPerf = performanceInfo
-            _stats.update { performanceInfo.toStreamStats(mbps, it).copy(abr = abrState()) }
+            val hz = runCatching { activity.window.decorView.display?.refreshRate }.getOrNull() ?: 0f
+            _stats.update { performanceInfo.toStreamStats(mbps, it).copy(abr = abrState(), displayHz = hz) }
         }
 
         override fun onPerfUpdateWG(performanceInfo: PerformanceInfo) = Unit

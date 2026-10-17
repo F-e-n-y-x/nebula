@@ -44,6 +44,9 @@ fun FramegenOverlayLines(post: PostProcessStats?, receivedFps: Float, full: Bool
         if (full && post.framegen == FramegenState.ACTIVE) {
             Text("LSFG %d ms · %s%s".format(post.lsfgMs, post.model, post.soak?.let { " · $it" } ?: ""), style = Nebula.type.mono, color = NebulaColors.textMuted)
         }
+    } else if (post.note != null) {
+        // Turned on but not running this stream (no Lossless.dll, no device check…): say so.
+        Text("FG off · ${post.note}", style = Nebula.type.mono, color = NebulaColors.warning, maxLines = 2)
     }
     if (post.upscaler != "off") {
         Text("%s · %.1f ms".format(post.upscalerLabel, post.upscaleMs), style = Nebula.type.mono, color = NebulaColors.textSecondary)

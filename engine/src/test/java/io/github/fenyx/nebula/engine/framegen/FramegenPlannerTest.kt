@@ -32,6 +32,26 @@ class FramegenPlannerTest {
         assertEquals(FramegenOffReason.FPS_TOO_HIGH, off(plan(fps = 120)))
     }
 
+    private fun streamFps(fps: Int, c: FramegenConfig = on, v: SelfTestVerdict = SelfTestVerdict.PASSED) =
+        FramegenPlanner.streamFps(fps) { plan(c, fps = it, v = v) }
+
+    @Test fun `a 120 Hz default streams at 60 so frame generation can double it`() {
+        assertEquals(60, streamFps(120))
+        assertEquals(60, streamFps(144))
+        assertEquals(45, streamFps(90))
+        assertEquals(60, streamFps(60))
+        assertEquals(30, streamFps(30))
+    }
+
+    @Test fun `the requested rate stays when frame generation wouldn't run`() {
+        assertEquals(120, streamFps(120, FramegenConfig()))
+        assertEquals(120, streamFps(120, on.copy(dllPath = null)))
+        assertEquals(120, streamFps(120, v = SelfTestVerdict.NOT_RUN))
+        assertEquals(120, streamFps(120, v = SelfTestVerdict.FAILED))
+        // Weak-network fill alone doesn't double, so it keeps the full rate.
+        assertEquals(120, streamFps(120, FramegenConfig(adaptive = true, dllPath = "/dll")))
+    }
+
     @Test fun `slow devices may still run`() {
         assertTrue(plan(v = SelfTestVerdict.SLOW) is FramegenPlan.On)
     }

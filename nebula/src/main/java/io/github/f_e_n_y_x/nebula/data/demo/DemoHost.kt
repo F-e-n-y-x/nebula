@@ -339,7 +339,7 @@ class DemoHost(private val context: Context) {
                                 hostFps = m.fps.toFloat(), onePercentLowFps = m.fps * 0.9f - (t % 4), jitterMs = 0.4f + (t % 3) * 0.3f, lossPercent = 0.1f * (t % 2),
                                 hostMs = 1.8f, networkMs = 2.1f + (t % 3) * 0.3f, decodeMs = 1.2f, renderMs = 0.5f, decoder = "c2.android.hevc.decoder",
                                 post = demoPost(t),
-                                targetBitrateKbps = bitrateKbps.value, abr = demoAbr(),
+                                targetBitrateKbps = bitrateKbps.value, abr = demoAbr(), displayHz = 120f,
                             ),
                         ),
                     )
@@ -379,18 +379,28 @@ class DemoHost(private val context: Context) {
             val up = io.github.fenyx.nebula.engine.framegen.UpscalerConfig.from(all)
             if (!fg.enabled && up.mode == io.github.fenyx.nebula.engine.framegen.UpscalerMode.OFF) return null
             val lsfg = 5 + t % 3
+            // Like a real stream: the planner decides (Lossless.dll, device check), so the quick
+            // tile, the panel and Settings agree. Only the native check is skipped (no LSFG here).
+            val m = demoMode.value
+            val plan = io.github.fenyx.nebula.engine.framegen.FramegenPlanner.plan(
+                fg, m?.width ?: 1920, m?.height ?: 1080, 60, nativeAvailable = true,
+                selfTest = io.github.fenyx.nebula.engine.framegen.FramegenSelfTestRunner.verdict(context),
+            )
+            val notRunning = fg.enabled && plan !is io.github.fenyx.nebula.engine.framegen.FramegenPlan.On
             return io.github.f_e_n_y_x.nebula.domain.model.PostProcessStats(
                 framegen = when {
-                    !fg.enabled -> io.github.f_e_n_y_x.nebula.domain.model.FramegenState.OFF
+                    !fg.enabled || notRunning -> io.github.f_e_n_y_x.nebula.domain.model.FramegenState.OFF
                     fgPaused -> io.github.f_e_n_y_x.nebula.domain.model.FramegenState.PAUSED
                     else -> io.github.f_e_n_y_x.nebula.domain.model.FramegenState.ACTIVE
                 },
-                presentedFps = if (fg.enabled && !fgPaused) 117.6f + (t % 3) * 0.8f else 0f,
+                note = (plan as? io.github.fenyx.nebula.engine.framegen.FramegenPlan.Off)?.reason
+                    ?.takeIf { it != io.github.fenyx.nebula.engine.framegen.FramegenOffReason.DISABLED }?.message,
+                presentedFps = if (fg.enabled && !notRunning && !fgPaused) 117.6f + (t % 3) * 0.8f else 0f,
                 inputFps = 60f, targetFps = 120, multiplier = 2, lsfgMs = lsfg,
                 addedLatencyMs = 8.3f + lsfg + 1f, addedLatencyFrames = (8.3f + lsfg + 1f) / 16.7f,
                 model = (if (fg.performanceMode) "LSFG 3.1 performance" else "LSFG 3.1") + " · flow ${fg.flowScalePercent}%",
                 soak = "%d:%02d · 99%% ≥115 fps · min 113".format(t / 60, t % 60),
-                upscaler = if (fg.enabled) "off" else up.mode.id,
+                upscaler = if (fg.enabled && !notRunning) "off" else up.mode.id,
                 upscalerLabel = up.mode.label, upscaleMs = 1.1f, upscaleOut = "1920×1080 → 2340×1080",
             )
         }

@@ -1,4 +1,4 @@
-// Ported unchanged from V+ (app/src/main/java/com/limelight/framegen/FramegenPerformanceEnricher.kt) so the engine owns it.
+// Ported from V+ (app/src/main/java/com/limelight/framegen/FramegenPerformanceEnricher.kt) so the engine owns it.
 package io.github.fenyx.nebula.engine.framegen
 
 import android.os.SystemClock
@@ -7,18 +7,12 @@ import com.limelight.framegen.FramegenInterceptor
 import com.limelight.framegen.FramegenStats
 
 object FramegenPerformanceEnricher {
-    private const val TARGET_READY_RATIO = 0.95f
     private const val MIN_SAMPLE_MS = 250L
 
     private var lastStats: FramegenStats? = null
     private var lastStatsMs: Long = 0L
 
-    fun update(
-        performanceInfo: PerformanceInfo,
-        framegenActive: Boolean,
-        baseFps: Int,
-        outputFps: Int
-    ) {
+    fun update(performanceInfo: PerformanceInfo, framegenActive: Boolean) {
         if (!framegenActive) {
             lastStats = null
             lastStatsMs = 0L
@@ -34,18 +28,10 @@ object FramegenPerformanceEnricher {
             return
         }
 
+        // Only the native counters say frames were generated. V+ estimated 2x the decoded rate
+        // when they were missing, which showed "Running 2x" without a single generated frame.
         val stats = FramegenInterceptor.getStats()
-        if (stats != null) {
-            updateFromStats(performanceInfo, stats)
-            return
-        }
-
-        performanceInfo.framegenFps =
-            if (baseFps > 0 && outputFps > 0) {
-                estimateFramegenFps(performanceInfo.renderedFps, baseFps, outputFps)
-            } else {
-                0f
-            }
+        if (stats != null) updateFromStats(performanceInfo, stats) else performanceInfo.framegenFps = 0f
     }
 
     private fun updateFromStats(performanceInfo: PerformanceInfo, stats: FramegenStats) {
@@ -83,17 +69,4 @@ object FramegenPerformanceEnricher {
         lastStats = stats
         lastStatsMs = nowMs
     }
-
-    private fun estimateFramegenFps(renderedFps: Float, baseFps: Int, outputFps: Int): Float =
-        if (outputFps > baseFps) {
-            val multiplier = outputFps.toFloat() / baseFps.toFloat()
-            (renderedFps * multiplier).coerceAtMost(outputFps.toFloat())
-        } else {
-            val targetFps = outputFps.toFloat()
-            if (renderedFps >= targetFps * TARGET_READY_RATIO) {
-                0f
-            } else {
-                (renderedFps * 2f).coerceAtMost(targetFps)
-            }
-        }
 }

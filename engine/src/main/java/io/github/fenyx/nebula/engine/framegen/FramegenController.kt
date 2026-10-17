@@ -96,13 +96,7 @@ class FramegenController(
     /** True while decoded frames go through frame generation (even when paused). */
     val isArmed: Boolean get() = capture != null
 
-    fun plan(width: Int, height: Int, fps: Int): FramegenPlan {
-        val prefs = FramegenDll.prefs(context)
-        val config = FramegenConfig.from(prefs.all)
-        val native = FramegenInterceptor.isAvailable()
-        val verdict = if (native && config.dllPath != null) FramegenSelfTestRunner.verdict(context) else SelfTestVerdict.NOT_RUN
-        return FramegenPlanner.plan(config, width, height, fps, native, verdict)
-    }
+    fun plan(width: Int, height: Int, fps: Int): FramegenPlan = plan(context, width, height, fps)
 
     /**
      * Arms capture for a stream of [width]x[height] at [fps] presenting on [outputSurface], if the
@@ -308,12 +302,7 @@ class FramegenController(
         val rt = runtime
         val armed = capture != null && rt != null
         if (armed) adaptive.onPerformanceInfo(info)
-        FramegenPerformanceEnricher.update(
-            info,
-            framegenActive = armed,
-            baseFps = rt?.inputFps ?: 0,
-            outputFps = adaptive.activePresentationFps.takeIf { it > 0 } ?: rt?.presentationFps ?: 0,
-        )
+        FramegenPerformanceEnricher.update(info, framegenActive = armed)
         if (!armed || rt == null) return
 
         val now = SystemClock.elapsedRealtime()
@@ -400,5 +389,14 @@ class FramegenController(
     companion object {
         /** Seconds ahead getThermalHeadroom() forecasts. */
         const val THERMAL_FORECAST_S = 10
+
+        /** Frame generation's plan for a [width]x[height] stream at [fps], from the saved settings. */
+        fun plan(context: Context, width: Int, height: Int, fps: Int): FramegenPlan {
+            val prefs = FramegenDll.prefs(context)
+            val config = FramegenConfig.from(prefs.all)
+            val native = FramegenInterceptor.isAvailable()
+            val verdict = if (native && config.dllPath != null) FramegenSelfTestRunner.verdict(context) else SelfTestVerdict.NOT_RUN
+            return FramegenPlanner.plan(config, width, height, fps, native, verdict)
+        }
     }
 }

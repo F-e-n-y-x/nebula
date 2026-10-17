@@ -123,6 +123,15 @@ class QuickTogglesTest {
     }
 
     @Test
+    fun `the upscaler tile shows what the stream runs, not just the saved choice`() {
+        // HDR stream, or turned on mid-stream: chosen but not running.
+        assertEquals(QuickTileState(true, "Not running"), QuickTileState.upscaler(UpscalerMode.FSR1, false, running = UpscalerMode.OFF))
+        // FSR 1 on a stream as large as the screen only sharpens.
+        assertEquals("Sharpen", QuickTileState.upscaler(UpscalerMode.FSR1, false, running = UpscalerMode.SHARPEN).value)
+        assertEquals("Off", QuickTileState.upscaler(UpscalerMode.OFF, false, running = UpscalerMode.OFF).value)
+    }
+
+    @Test
     fun `mic tile is only live when the mic can be toggled`() {
         listOf(MicUi.HIDDEN, MicUi.CONNECTING, MicUi.UNSUPPORTED).forEach {
             val t = QuickTileState.mic(it)

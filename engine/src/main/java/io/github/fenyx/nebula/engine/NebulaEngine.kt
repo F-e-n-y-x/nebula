@@ -23,6 +23,8 @@ import com.limelight.nvstream.mdns.MdnsDiscoveryListener
 import com.limelight.nvstream.mdns.NsdManagerDiscoveryAgent
 import com.limelight.preferences.PreferenceConfiguration
 import com.limelight.utils.HdrCapabilityHelper
+import io.github.fenyx.nebula.engine.framegen.FramegenController
+import io.github.fenyx.nebula.engine.framegen.FramegenPlanner
 import io.github.fenyx.nebula.engine.internal.ArtCache
 import io.github.fenyx.nebula.engine.internal.DatabaseHostStore
 import io.github.fenyx.nebula.engine.internal.DecoderSupport
@@ -251,6 +253,12 @@ class NebulaEngine private constructor(context: Context) {
         val prefs = PreferenceConfiguration.readPreferences(activity).also { request.applyTo(it) }
         // V+'s "Swap stream width and height" (portrait streams from a landscape request).
         if (prefs.reverseResolution) prefs.width = prefs.height.also { prefs.height = prefs.width }
+        // Frame generation doubles streams of at most 60 fps: with it on, a 120 Hz phone asks for 60.
+        val fgFps = FramegenPlanner.streamFps(prefs.fps) { FramegenController.plan(activity, prefs.width, prefs.height, it) }
+        if (fgFps != prefs.fps) {
+            LimeLog.info("Frame generation on: streaming ${prefs.fps} fps as $fgFps fps, doubled on screen")
+            prefs.fps = fgFps
+        }
         val abr = request.abr ?: AbrSettings.read(preferences.sharedPreferences)
         val session = StreamSession(activity, surface, listener, prefs.width, prefs.height, backgroundPolicy(activity), abr, prefs.bitrate)
 
