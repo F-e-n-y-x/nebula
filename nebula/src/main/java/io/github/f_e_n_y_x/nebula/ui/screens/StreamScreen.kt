@@ -77,6 +77,8 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.f_e_n_y_x.nebula.AppContainer
@@ -177,6 +179,12 @@ fun StreamScreen(container: AppContainer, nav: Navigator, hostId: String, gameId
 
     var menu by remember { mutableStateOf(false) }
     val live = state is StreamState.Live
+    // Looking for PCs competes with the video for Wi-Fi. MainActivity starts and stops it with the app;
+    // while a stream runs it rests, and leaving the stream in the foreground starts it again.
+    LifecycleStartEffect(live) {
+        if (live) container.hosts.stopWatching()
+        onStopOrDispose { if (live && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) container.hosts.startWatching() }
+    }
     val stats = (state as? StreamState.Live)?.stats
     // A minute of stats for the graph layout.
     val history = remember { androidx.compose.runtime.mutableStateListOf<StreamStats>() }
