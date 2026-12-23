@@ -89,7 +89,7 @@ class HostCommandParsingTest {
 
 class HostPowerTest {
     private suspend fun TestScope.added(backend: FakeBackend): Pair<HostRepository, String> {
-        val r = HostRepository(backend, FakeStore(), null, backgroundScope, StandardTestDispatcher(testScheduler))
+        val r = HostRepository(backend, FakeStore(), null, backgroundScope, StandardTestDispatcher(testScheduler)).also { it.load() }
         val h = r.addManually("10.0.0.2")
         return r to h.id
     }

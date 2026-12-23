@@ -73,6 +73,7 @@ import io.github.f_e_n_y_x.nebula.ui.screens.HostActionToasts
 import io.github.f_e_n_y_x.nebula.ui.screens.HostCommandsDialog
 import io.github.f_e_n_y_x.nebula.ui.screens.NowPlayingSection
 import io.github.f_e_n_y_x.nebula.ui.screens.WakeOverlay
+import io.github.f_e_n_y_x.nebula.ui.screens.MissingGame
 import io.github.f_e_n_y_x.nebula.ui.screens.favouriteLabel
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Terminal
@@ -100,7 +101,7 @@ import io.github.f_e_n_y_x.nebula.ui.theme.NebulaColors
 fun TvDetailsScreen(container: AppContainer, nav: Navigator, hostId: String, gameId: String) {
     val vm = viewModel { DetailsViewModel(container, hostId, gameId) }
     val ui by vm.ui.collectAsStateWithLifecycle()
-    val game = ui.game ?: run { Box(Modifier.fillMaxSize().background(NebulaColors.bg)); return }
+    val game = ui.game ?: return MissingGame(container, nav, hostId, gameId, ui.loading)
     val context = LocalContext.current
     val hostVm = viewModel(key = "host-actions-details-$hostId-$gameId") { HostActionsViewModel(container, hostId, gameId) }
     val wake by hostVm.wake.collectAsStateWithLifecycle()

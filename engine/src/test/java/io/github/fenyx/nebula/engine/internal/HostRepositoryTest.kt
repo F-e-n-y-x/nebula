@@ -7,7 +7,16 @@ import io.github.fenyx.nebula.engine.ArtKind
 import io.github.fenyx.nebula.engine.HostState
 import io.github.fenyx.nebula.engine.PairingFailure
 import io.github.fenyx.nebula.engine.PairingState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -32,9 +41,9 @@ class HostRepositoryTest {
     private val backend = FakeBackend()
     private val store = FakeStore()
 
-    private fun TestScope.repo(art: ArtCache? = null) = HostRepository(
+    private suspend fun TestScope.repo(art: ArtCache? = null) = HostRepository(
         backend, store, art, backgroundScope, StandardTestDispatcher(testScheduler),
-    )
+    ).also { it.load() }
 
     /** A cert stand-in; the repository only stores and null-checks it. */
     private val cert: X509Certificate = FakeCert()
@@ -53,7 +62,7 @@ class HostRepositoryTest {
         assertEquals("host-1", host.id)
         assertEquals(HostState.ONLINE, host.state)
         assertFalse(host.paired)
-        assertEquals(listOf("host-1"), repo.hosts.value.map { it.id })
+        assertEquals(listOf("host-1"), repo.hostList.map { it.id })
         assertEquals("192.168.1.5", store.saved["host-1"]?.manualAddress?.address)
     }
 
@@ -77,7 +86,7 @@ class HostRepositoryTest {
         }
         val repo = repo()
         repo.load()
-        assertEquals(HostState.UNKNOWN, repo.hosts.value.single().state)
+        assertEquals(HostState.UNKNOWN, repo.hostList.single().state)
 
         backend.online = false
         assertEquals(HostState.OFFLINE, repo.refresh("host-1")?.state)
@@ -95,7 +104,7 @@ class HostRepositoryTest {
 
         assertEquals(listOf(PairingState.GeneratingPin("1234"), PairingState.WaitingForHost, PairingState.Paired), states)
         assertEquals(listOf("1234"), backend.pins)
-        assertTrue(repo.hosts.value.single().paired)
+        assertTrue(repo.hostList.single().paired)
         assertTrue(store.saved[id]?.serverCert === cert)
         assertEquals("nebula-phone", store.pairName(id))
     }
@@ -126,7 +135,7 @@ class HostRepositoryTest {
         assertEquals(PairingFailure.UNREACHABLE, (repo.pair(id).toList().last() as PairingState.Failed).reason)
 
         assertEquals(listOf(PairingState.Failed(PairingFailure.UNKNOWN_HOST)), repo.pair("missing").toList())
-        assertFalse(repo.hosts.value.single().paired)
+        assertFalse(repo.hostList.single().paired)
     }
 
     @Test fun `already paired host skips the pin`() = runTest {
@@ -142,7 +151,7 @@ class HostRepositoryTest {
 
         repo.unpair(id)
 
-        assertFalse(repo.hosts.value.single().paired)
+        assertFalse(repo.hostList.single().paired)
         assertNull(store.saved[id]?.serverCert)
     }
 
@@ -150,7 +159,7 @@ class HostRepositoryTest {
         val repo = repo()
         val id = repo.addManually("192.168.1.5").id
         repo.forget(id)
-        assertTrue(repo.hosts.value.isEmpty())
+        assertTrue(repo.hostList.isEmpty())
         assertTrue(store.saved.isEmpty())
     }
 
@@ -172,7 +181,7 @@ class HostRepositoryTest {
         val id = repo.addPaired()
         repo.refresh(id)
 
-        assertTrue(repo.hosts.value.single().isNova)
+        assertTrue(repo.hostList.single().isNova)
         val apps = repo.apps(id).first()
         assertEquals("steam-570", apps.single().novaId)
         assertEquals(setOf(ArtKind.HERO), apps.single().availableArt)
@@ -219,7 +228,7 @@ class HostRepositoryTest {
         backend.novaJson = mapOf(NovaApi.CAPABILITIES to """{"nova":true}""")
         val repo = repo()
         repo.addManually("192.168.1.5")
-        assertFalse(repo.hosts.value.single().isNova)
+        assertFalse(repo.hostList.single().isNova)
     }
 
     @Test fun `art prefers nova, falls back to box art and is cached on disk`() = runTest {
@@ -246,5 +255,96 @@ class HostRepositoryTest {
         val id = repo.addManually("192.168.1.5").id
         backend.online = false
         assertNull(repo.loadApps(id))
+    }
+
+    @Test fun `hosts are not published until the saved list has loaded`() = runTest {
+        store.saved["host-1"] = ComputerDetails().apply { uuid = "host-1"; name = "Desk" }
+        val repo = HostRepository(backend, store, null, backgroundScope, StandardTestDispatcher(testScheduler))
+        val first = async { repo.hosts.first() }
+        runCurrent()
+        assertFalse("an empty list before load() reads as 'no PCs'", first.isCompleted)
+        repo.load()
+        assertEquals(listOf("host-1"), first.await().map { it.id })
+    }
+
+    @Test fun `an unreachable host with no saved list emits an empty list instead of nothing`() = runTest {
+        val repo = repo()
+        val id = repo.addManually("192.168.1.5").id
+        backend.online = false
+        assertEquals(emptyList<Any>(), withTimeout(30_000) { repo.apps(id).first() })
+    }
+
+    @Test fun `the last app list is saved and shown first while the host is unreachable`() = runTest {
+        backend.apps = listOf(NvApp("Dota 2", 881, false))
+        backend.runningGameId = 881
+        val id = repo().run { addManually("192.168.1.5").id.also { apps(it).first() } }
+
+        // Next launch: the PC sleeps.
+        backend.online = false
+        val repo = repo()
+        val apps = withTimeout(30_000) { repo.apps(id).first() }
+        assertEquals(listOf("Dota 2"), apps.map { it.name })
+        assertFalse("a saved list can't say what runs now", apps.single().running)
+    }
+
+    @Test fun `forget drops the saved app list`() = runTest {
+        backend.apps = listOf(NvApp("Dota 2", 881, false))
+        val repo = repo()
+        val id = repo.addManually("192.168.1.5").id
+        repo.apps(id).first()
+        repo.forget(id)
+        assertTrue(store.appLists.isEmpty())
+    }
+
+    @Test fun `the app list is fetched again as soon as the host answers`() = runTest {
+        backend.apps = listOf(NvApp("Dota 2", 881, false))
+        val repo = repo()
+        val id = repo.addManually("192.168.1.5").id
+        backend.online = false
+        repo.refresh(id)
+        val seen = mutableListOf<List<String>>()
+        backgroundScope.launch { repo.apps(id).collect { l -> seen += l.map { it.name } } }
+        runCurrent()
+        assertEquals(listOf(emptyList<String>()), seen)
+
+        backend.online = true
+        repo.refresh(id) // Retry / Wake found it
+        advanceTimeBy(1_000) // well inside the 10 s poll interval
+        runCurrent()
+        assertEquals(listOf("Dota 2"), seen.last())
+    }
+
+    @Test fun `leaving the pin screen frees the host for the next attempt`() = runTest {
+        // A real dispatcher: the fake blocks its thread like getservercert does.
+        val repo = HostRepository(backend, store, null, backgroundScope, Dispatchers.IO).also { it.load() }
+        val id = repo.addManually("192.168.1.5").id
+        backend.pairGate = java.util.concurrent.CountDownLatch(1)
+        val screen = launch(Dispatchers.Default) { repo.pair(id).collect {} }
+        withContext(Dispatchers.Default) { withTimeout(5_000) { while (backend.pins.isEmpty()) delay(10) } }
+
+        screen.cancelAndJoin() // Back
+        assertEquals(1, backend.pairCancels)
+
+        backend.pairGate = null
+        backend.pairOutcome = PairOutcome(PairState.PAIRED, "nebula-phone", cert)
+        assertEquals(PairingState.Paired, withContext(Dispatchers.Default) { withTimeout(5_000) { repo.pair(id).toList().last() } })
+    }
+
+    @Test fun `a pin nobody enters times out and frees the host`() = runTest {
+        val repo = HostRepository(backend, store, null, backgroundScope, Dispatchers.IO, pairTimeoutMs = 200).also { it.load() }
+        val id = repo.addManually("192.168.1.5").id
+        backend.pairGate = java.util.concurrent.CountDownLatch(1)
+        val last = withContext(Dispatchers.Default) { withTimeout(5_000) { repo.pair(id).toList().last() } }
+        assertEquals(PairingFailure.FAILED, (last as PairingState.Failed).reason)
+        assertEquals(1, backend.pairCancels)
+        backend.pairGate = null
+        assertEquals(PairingState.Paired, withContext(Dispatchers.Default) { repo.pair(id).toList().last() })
+    }
+
+    @Test fun `an offline pc gets no pin, even with a last known address`() = runTest {
+        val repo = repo()
+        val id = repo.addManually("192.168.1.5").id // has an active address now
+        backend.online = false
+        assertEquals(listOf(PairingState.Failed(PairingFailure.UNREACHABLE)), repo.pair(id).toList())
     }
 }

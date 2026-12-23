@@ -90,7 +90,7 @@ class AppContainer(context: Context) {
     val favourites: io.github.f_e_n_y_x.nebula.domain.FavouritesRepository = io.github.f_e_n_y_x.nebula.data.FavouritesStore(context)
 
     /** Debug QA only: the demo PC starts asleep so Play shows the wake flow. */
-    fun debugPutDemoHostToSleep() { if (isDemo) demo.putToSleep() }
+    fun debugPutDemoHostToSleep(noSavedList: Boolean = false) { if (isDemo) demo.putToSleep(noSavedList) }
 
     /** Home style and the local recent-games list behind Continue rows and quick connect. */
     val launcher: io.github.f_e_n_y_x.nebula.domain.LauncherRepository = io.github.f_e_n_y_x.nebula.data.LauncherStore(context)

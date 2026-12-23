@@ -1,5 +1,6 @@
 package io.github.f_e_n_y_x.nebula.domain
 
+import io.github.f_e_n_y_x.nebula.domain.model.Game
 import io.github.f_e_n_y_x.nebula.domain.model.Gate
 import io.github.f_e_n_y_x.nebula.domain.model.Host
 import io.github.f_e_n_y_x.nebula.domain.model.HostCommand
@@ -53,6 +54,16 @@ object HostGating {
     /** Play needs a wake first: the host is paired, known to be down, and wakeable. */
     fun needsWake(host: Host?): Boolean = host != null && host.status == HostStatus.OFFLINE && host.canWake
 
+    /** What the main button does for [game]: wake the PC first, go back into it, or start it. */
+    fun playAction(game: Game, host: Host?): PlayAction = when {
+        needsWake(host) -> PlayAction.WAKE_AND_PLAY
+        isRunning(game, host) -> PlayAction.RESUME
+        else -> PlayAction.PLAY
+    }
+
+    /** The game runs on the PC as far as Nebula can tell (an offline PC can't say). */
+    fun isRunning(game: Game, host: Host?): Boolean = game.running && host?.status != HostStatus.OFFLINE
+
     /**
      * The commands to list for a stream or game: host-wide ones first, then the game's own, without
      * duplicates by id. [global] is the host's full list (app commands of other games are dropped),
@@ -83,3 +94,6 @@ object HostGating {
 
     private val HostStatus.reachable get() = this == HostStatus.ONLINE || this == HostStatus.STREAMING
 }
+
+/** The main button's label; every one starts the same stream ([PlayAction.WAKE_AND_PLAY] wakes the PC first). */
+enum class PlayAction(val label: String) { PLAY("Play"), RESUME("Resume"), WAKE_AND_PLAY("Wake & play") }

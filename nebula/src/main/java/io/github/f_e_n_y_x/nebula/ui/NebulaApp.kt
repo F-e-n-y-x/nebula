@@ -158,9 +158,9 @@ fun NebulaApp(container: AppContainer, startOverride: String? = null, playLinks:
     LaunchedEffect(Unit) {
         if (io.github.f_e_n_y_x.nebula.BuildConfig.DEBUG && startOverride == "firstrun") container.demoFirstRun()
         startPaired = pairedFirstLast(container.hosts.observeHosts().first(), container.prefs.lastHostId.first())
-        // Debug QA: "asleep:<screen>" starts with the demo PC asleep.
-        val spec = startOverride?.takeIf { io.github.f_e_n_y_x.nebula.BuildConfig.DEBUG && it.startsWith("asleep:") }
-            ?.also { container.debugPutDemoHostToSleep() }?.removePrefix("asleep:") ?: startOverride
+        // Debug QA: "asleep:<screen>" starts with the demo PC asleep; "offline:<screen>" also without its saved game list.
+        val spec = startOverride?.takeIf { io.github.f_e_n_y_x.nebula.BuildConfig.DEBUG && (it.startsWith("asleep:") || it.startsWith("offline:")) }
+            ?.also { container.debugPutDemoHostToSleep(noSavedList = it.startsWith("offline:")) }?.substringAfter(':') ?: startOverride
         start = debugStart(debugLauncherSetup(context, container, spec, playLinks)) ?: startPaired.firstOrNull()?.let { Route.Library(it) } ?: Route.Onboarding
     }
     val initial = start

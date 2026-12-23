@@ -29,6 +29,7 @@ import io.github.f_e_n_y_x.nebula.ui.screens.ConnectionTestUi
 import io.github.f_e_n_y_x.nebula.ui.screens.ConnectionText
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.async
 import io.github.f_e_n_y_x.nebula.domain.StreamTarget
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,6 +43,8 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import io.github.f_e_n_y_x.nebula.ui.screens.answers
 
 private fun <T> kotlinx.coroutines.flow.Flow<T>.stateIn(vm: ViewModel, initial: T): StateFlow<T> =
     stateIn(vm.viewModelScope, SharingStarted.WhileSubscribed(5_000), initial)
@@ -140,9 +143,10 @@ class PairViewModel(private val c: AppContainer, val hostId: String) : ViewModel
     }
 
     fun start() {
-        job?.cancel()
+        val previous = job
         _renamedLate.value = false
         job = viewModelScope.launch {
+            previous?.cancelAndJoin() // its attempt must let go of the PC first
             c.hosts.pair(hostId).collect {
                 _state.value = it
                 if (it is PairingState.Paired) c.prefs.setLastHost(hostId)
@@ -210,6 +214,8 @@ data class DetailsUi(
     val preset: io.github.f_e_n_y_x.nebula.domain.GamePreset = io.github.f_e_n_y_x.nebula.domain.GamePreset.NONE,
     /** The game's settings on the PC, when it has them. */
     val hostProfile: io.github.f_e_n_y_x.nebula.domain.HostGameProfile? = null,
+    /** True until the game list first answered (from the PC or the saved copy). */
+    val loading: Boolean = true,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -233,7 +239,7 @@ class DetailsViewModel(private val c: AppContainer, val hostId: String, val game
         options,
         combine(refreshing, artVersion, hostProfile, ::Triple),
     ) { (g, d), m, (remembered, s, p), o, (r, v, hp) ->
-        DetailsUi(g, d, m, remembered != null, s, o, o.dataSaver && c.isMetered(), r, v, p, hp)
+        DetailsUi(g, d, m, remembered != null, s, o, o.dataSaver && c.isMetered(), r, v, p, hp, loading = false)
     }.stateIn(this, DetailsUi())
 
     init {
@@ -275,8 +281,10 @@ class StreamViewModel(private val c: AppContainer, val hostId: String, val gameI
     val state = _state.asStateFlow()
     private val _game = MutableStateFlow<Game?>(null)
     val game = _game.asStateFlow()
+    // The saved list answers at once; without one, wait (bounded) for the PC's list.
     private val loaded = viewModelScope.async {
-        runCatching { c.library.observeGames(hostId).first() }.getOrDefault(emptyList()).firstOrNull { it.id == gameId }
+        withTimeoutOrNull(GAME_LOOKUP_TIMEOUT_MS) { c.library.observeGames(hostId).first { l -> l.any { it.id == gameId } } }
+            ?.firstOrNull { it.id == gameId }
             .also { _game.value = it }
     }
     private var session: Job? = null
@@ -324,7 +332,11 @@ class StreamViewModel(private val c: AppContainer, val hostId: String, val gameI
         session = viewModelScope.launch {
             val g = loaded.await()
             if (g == null) {
-                _state.value = StreamState.Failed("This game is no longer on the host.")
+                val host = c.hosts.observeHosts().first().firstOrNull { it.id == hostId }
+                _state.value = StreamState.Failed(
+                    if (host != null && !host.status.answers) "Couldn't reach ${host.name}. It may be asleep or off: wake it and try again."
+                    else "This game is no longer on ${host?.name ?: "the PC"}.",
+                )
                 return@launch
             }
             c.prefs.setMode(hostId, gameId, mode)
@@ -569,6 +581,8 @@ class StreamViewModel(private val c: AppContainer, val hostId: String, val gameI
 
     companion object {
         private const val TAG = "Nebula"
+        /** How long Play waits for a PC without a saved game list to send one. */
+        private const val GAME_LOOKUP_TIMEOUT_MS = 15_000L
 
         /** The game's saved mode, else Settings' resolution ("this device" resolved) and frame rate. */
         fun startingMode(settings: StreamSettings, forGame: VideoMode?, device: Pair<Int, Int>): VideoMode =

@@ -23,7 +23,7 @@ class RunningAppTest {
     private val backend = FakeBackend()
     private val store = FakeStore()
 
-    private fun TestScope.repo() = HostRepository(backend, store, null, backgroundScope, StandardTestDispatcher(testScheduler))
+    private suspend fun TestScope.repo() = HostRepository(backend, store, null, backgroundScope, StandardTestDispatcher(testScheduler)).also { it.load() }
 
     private suspend fun HostRepository.addPaired(): String {
         val id = addManually("192.168.1.5").id
@@ -154,7 +154,7 @@ class RunningAppTest {
         assertNull(repo.running(id))
         testScheduler.runCurrent()
         assertEquals(listOf(true, false), seen)
-        assertNull(repo.hosts.value.single().runningAppId)
+        assertNull(repo.hostList.single().runningAppId)
 
         // Started again, then quit from Nebula.
         backend.novaJson = backend.novaJson + (NovaApi.RUNNING to """{"running":true,"app":{"id":881,"name":"GTA V"}}""")

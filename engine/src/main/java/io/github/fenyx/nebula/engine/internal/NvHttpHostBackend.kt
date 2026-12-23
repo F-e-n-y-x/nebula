@@ -87,10 +87,23 @@ class NvHttpHostBackend(
     override fun isPaired(details: ComputerDetails): Boolean =
         http(details).getPairState() == PairingManager.PairState.PAIRED
 
+    /** The NvHTTP of each pairing in progress, by host UUID, so [cancelPair] can abort its calls. */
+    private val pairings = java.util.concurrent.ConcurrentHashMap<String, NvHTTP>()
+
     override fun pair(details: ComputerDetails, pin: String): PairOutcome {
         val http = http(details).also { it.pairingIdentity = pairingIdentity() }
-        val result = http.pairingManager.pair(http.getServerInfo(true), pin)
-        return PairOutcome(result.state, result.pairName, http.pairingManager.pairedCert)
+        val key = details.uuid.orEmpty()
+        pairings[key] = http
+        try {
+            val result = http.pairingManager.pair(http.getServerInfo(true), pin)
+            return PairOutcome(result.state, result.pairName, http.pairingManager.pairedCert)
+        } finally {
+            pairings.remove(key, http)
+        }
+    }
+
+    override fun cancelPair(details: ComputerDetails) {
+        pairings[details.uuid.orEmpty()]?.cancelCalls()
     }
 
     override fun unpair(details: ComputerDetails) {

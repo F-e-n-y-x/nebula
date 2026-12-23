@@ -228,11 +228,11 @@ class CapabilityCollector(private val context: Context, private val container: A
         }
         if (probe) {
             coroutineScope {
-                engine.hosts.value.filter { it.paired }.map { h -> async { withTimeoutOrNull(4_000) { runCatching { engine.refresh(h.id) } } } }.awaitAll()
+                engine.hostList.filter { it.paired }.map { h -> async { withTimeoutOrNull(4_000) { runCatching { engine.refresh(h.id) } } } }.awaitAll()
             }
         }
         val domain = container.hosts.observeHosts().first().associateBy { it.id }
-        return engine.hosts.value.map { h ->
+        return engine.hostList.map { h ->
             val d = domain[h.id]
             HostFacts(
                 name = h.name,

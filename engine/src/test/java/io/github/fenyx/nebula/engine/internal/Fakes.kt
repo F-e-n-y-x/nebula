@@ -39,11 +39,24 @@ class FakeBackend : HostBackend {
 
     override fun isPaired(details: ComputerDetails) = pairedOnHost
 
+    /** When set, [pair] blocks (like getservercert waiting for the PIN) until [cancelPair]. */
+    var pairGate: java.util.concurrent.CountDownLatch? = null
+    @Volatile var pairCancels = 0
+
     override fun pair(details: ComputerDetails, pin: String): PairOutcome {
         pins += pin
+        pairGate?.let { gate ->
+            gate.await(10, java.util.concurrent.TimeUnit.SECONDS)
+            throw IOException("Canceled")
+        }
         pairError?.let { throw it }
         if (pairOutcome.state == PairingManager.PairState.PAIRED) pairedOnHost = true
         return pairOutcome
+    }
+
+    override fun cancelPair(details: ComputerDetails) {
+        pairCancels++
+        pairGate?.countDown()
     }
 
     override fun unpair(details: ComputerDetails) {
@@ -124,6 +137,11 @@ class FakeStore : HostStore {
     override fun pairName(uuid: String) = pairNames[uuid].orEmpty()
     override fun savePairName(uuid: String, pairName: String) {
         pairNames[uuid] = pairName
+    }
+    val appLists = mutableMapOf<String, String>()
+    override fun appList(uuid: String) = appLists[uuid]
+    override fun saveAppList(uuid: String, json: String?) {
+        if (json == null) appLists.remove(uuid) else appLists[uuid] = json
     }
 }
 

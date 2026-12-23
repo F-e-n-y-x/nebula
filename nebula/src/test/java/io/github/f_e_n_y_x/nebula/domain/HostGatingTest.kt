@@ -83,4 +83,19 @@ class HostGatingTest {
         assertEquals(Gate.UNSUPPORTED, HostGating.commandsGate(h, io.github.f_e_n_y_x.nebula.domain.model.HostCommands.None))
         assertEquals(Gate.UNSUPPORTED, HostGating.commandsGate(host(HostStatus.OFFLINE), v))
     }
+
+    private val gta = io.github.f_e_n_y_x.nebula.domain.model.Game("gta5", "h", "Grand Theft Auto V", io.github.f_e_n_y_x.nebula.domain.model.GameKind.GAME, io.github.f_e_n_y_x.nebula.domain.model.GameArt(), running = true)
+
+    @Test fun `the main button resumes a running game and wakes a sleeping PC first`() {
+        assertEquals(PlayAction.RESUME, HostGating.playAction(gta, host()))
+        assertEquals(PlayAction.PLAY, HostGating.playAction(gta.copy(running = false), host()))
+        assertEquals(PlayAction.WAKE_AND_PLAY, HostGating.playAction(gta, host(HostStatus.OFFLINE)))
+        // Can't be woken: Play is all there is (it fails with a reason).
+        assertEquals(PlayAction.PLAY, HostGating.playAction(gta, host(HostStatus.OFFLINE, canWake = false)))
+    }
+
+    @Test fun `an offline PC isn't said to run anything`() {
+        assertTrue(HostGating.isRunning(gta, host()))
+        assertFalse(HostGating.isRunning(gta, host(HostStatus.OFFLINE)))
+    }
 }

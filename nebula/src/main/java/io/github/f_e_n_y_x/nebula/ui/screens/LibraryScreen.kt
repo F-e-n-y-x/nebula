@@ -68,10 +68,12 @@ import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
 import io.github.f_e_n_y_x.nebula.domain.model.DisplayMode
 import io.github.f_e_n_y_x.nebula.AppContainer
+import io.github.f_e_n_y_x.nebula.container
 import io.github.f_e_n_y_x.nebula.domain.model.Game
 import io.github.f_e_n_y_x.nebula.domain.model.GameKind
 import io.github.f_e_n_y_x.nebula.domain.model.Host
 import io.github.f_e_n_y_x.nebula.domain.HomeLayout
+import io.github.f_e_n_y_x.nebula.domain.HostGating
 import io.github.f_e_n_y_x.nebula.ui.LocalLibraryPane
 import io.github.f_e_n_y_x.nebula.ui.tv.TvHomeScreen
 import io.github.f_e_n_y_x.nebula.ui.LibraryUi
@@ -213,14 +215,15 @@ private fun SpotlightLibrary(
             }
             Spacer(Modifier.weight(1f))
             Column(Modifier.widthIn(max = s.dp(560))) {
+                val running = HostGating.isRunning(focused, ui.host)
                 val eyebrow = when {
-                    focused.running -> "RUNNING ON ${ui.host?.name?.uppercase() ?: "HOST"}"
+                    running -> "RUNNING ON ${ui.host?.name?.uppercase() ?: "HOST"}"
                     focused.lastPlayedEpochS != null && ui.options.showPlaytime -> "LAST PLAYED · ${relativeAgo(focused.lastPlayedEpochS)!!.uppercase()}"
                     focused.kind == GameKind.DESKTOP -> "DESKTOP"
                     else -> "IN YOUR LIBRARY"
                 }
                 // Short screens: the Now playing strip already says it runs; the line would crowd it.
-                if (!(compactHeight && focused.running)) {
+                if (!(compactHeight && running)) {
                     Text(eyebrow, style = t.eyebrow, color = NebulaColors.accentText)
                     Spacer(Modifier.height(s.dp(10)))
                 }
@@ -233,7 +236,7 @@ private fun SpotlightLibrary(
                 Spacer(Modifier.height(s.dp(if (compactHeight) 14 else 20)))
                 Row(horizontalArrangement = Arrangement.spacedBy(s.dp(12)), verticalAlignment = Alignment.CenterVertically) {
                     NebulaButton(
-                        text = "Play", sublabel = modeLabel(ctx, ui.focusedMode, ui.settings), icon = Icons.Rounded.PlayArrow,
+                        text = HostGating.playAction(focused, ui.host).label, sublabel = modeLabel(ctx, ui.focusedMode, ui.settings), icon = Icons.Rounded.PlayArrow,
                         onClick = { onPlay(focused) }, modifier = Modifier.focusRequester(playRequester),
                     )
                     NebulaButton(text = "Details", icon = Icons.Outlined.Info, style = ButtonStyle.Secondary, onClick = { onDetails(focused) })
@@ -376,7 +379,7 @@ private fun PortraitLibrary(
                     Spacer(Modifier.height(s.dp(14)))
                     Row(horizontalArrangement = Arrangement.spacedBy(s.dp(10)), verticalAlignment = Alignment.CenterVertically) {
                         NebulaButton(
-                            text = "Play", sublabel = modeLabel(ctx, ui.focusedMode, ui.settings), icon = Icons.Rounded.PlayArrow,
+                            text = HostGating.playAction(focused, ui.host).label, sublabel = modeLabel(ctx, ui.focusedMode, ui.settings), icon = Icons.Rounded.PlayArrow,
                             onClick = { onPlay(focused) }, modifier = Modifier.weight(1f),
                         )
                         NebulaButton(text = "Details", style = ButtonStyle.Secondary, onClick = { onDetails(focused) })
@@ -432,6 +435,12 @@ private fun GridTile(g: Game, selected: Boolean, favourite: Boolean, onClick: ()
 
 @Composable
 internal fun EmptyLibrary(host: Host?, nav: Navigator) {
+    if (host != null && !host.status.answers) {
+        // The same instance LibraryScreen draws the wake overlay for.
+        val container = LocalContext.current.container
+        val vm = viewModel(key = "host-actions-library-${host.id}") { io.github.f_e_n_y_x.nebula.ui.HostActionsViewModel(container, host.id, null) }
+        return HostUnreachable(host, vm, "Its games show up here once it answers.", "Choose another PC") { nav.top(Route.Hosts) }
+    }
     val s = Nebula.scale
     Column(
         Modifier.fillMaxSize().background(NebulaColors.bg).statusBarsPadding().padding(s.dp(32)),
@@ -448,6 +457,10 @@ internal fun EmptyLibrary(host: Host?, nav: Navigator) {
         NebulaButton("Choose a host", onClick = { nav.top(Route.Hosts) }, style = ButtonStyle.Secondary)
     }
 }
+
+/** The host answered its last poll (Ready or Streaming). */
+internal val io.github.f_e_n_y_x.nebula.domain.model.HostStatus.answers
+    get() = this == io.github.f_e_n_y_x.nebula.domain.model.HostStatus.ONLINE || this == io.github.f_e_n_y_x.nebula.domain.model.HostStatus.STREAMING
 
 /** Crop focus for hero art: a little right of centre and above the middle, where faces usually are. */
 internal val HeroFocus = BiasAlignment(0.35f, -0.35f)

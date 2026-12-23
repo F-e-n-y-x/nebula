@@ -38,6 +38,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -58,6 +60,8 @@ class HostRepository(
     private val io: CoroutineDispatcher,
     private val pollIntervalMs: Long = 5_000L,
     private val appPollIntervalMs: Long = 10_000L,
+    /** How long pairing waits for the PIN to be entered on the host. */
+    private val pairTimeoutMs: Long = 120_000L,
 ) {
     /** Live details by host UUID. Each object is mutated only while holding its own monitor. */
     private val known = ConcurrentHashMap<String, ComputerDetails>()
@@ -71,19 +75,29 @@ class HostRepository(
     /** The freshest word on what each host runs (serverinfo poll, /nova/v1/running, /cancel). */
     private val runningMarks = MutableStateFlow<Map<String, RunningMark>>(emptyMap())
 
-    private val _hosts = MutableStateFlow<List<Host>>(emptyList())
-    val hosts: StateFlow<List<Host>> = _hosts.asStateFlow()
+    /** Null until [load] has read the saved hosts: an empty list then would read as "no PCs". */
+    private val _hosts = MutableStateFlow<List<Host>?>(null)
+    val hosts: Flow<List<Host>> = _hosts.filterNotNull()
+    /** The hosts now (empty before [load]). */
+    val hostList: List<Host> get() = _hosts.value.orEmpty()
+    @Volatile private var loaded = false
+    /** Last good app list per host, also saved in [store] for the next launch. */
+    private val lastApps = ConcurrentHashMap<String, List<HostApp>>()
 
     private var pollJob: Job? = null
 
     /** Loads saved hosts; they start in [io.github.fenyx.nebula.engine.HostState.UNKNOWN]. */
     suspend fun load() = withContext(io) {
-        store.all().forEach { details ->
-            val uuid = details.uuid ?: return@forEach
-            details.state = ComputerDetails.State.UNKNOWN
-            known.putIfAbsent(uuid, details)
+        try {
+            store.all().forEach { details ->
+                val uuid = details.uuid ?: return@forEach
+                details.state = ComputerDetails.State.UNKNOWN
+                known.putIfAbsent(uuid, details)
+            }
+        } finally {
+            loaded = true
+            publish()
         }
-        publish()
     }
 
     /** Polls every known host now and then every [pollIntervalMs] until [stopPolling]. */
@@ -272,6 +286,7 @@ class HostRepository(
             details.pairState = PairState.NOT_PAIRED
         }
         store.save(details)
+        dropApps(hostId)
         nova.remove(hostId)
         novaApps.remove(hostId)
         novaByAppId.remove(hostId)
@@ -283,6 +298,7 @@ class HostRepository(
     suspend fun forget(hostId: String) = withContext(io) {
         val details = known.remove(hostId) ?: return@withContext
         store.delete(details)
+        dropApps(hostId)
         nova.remove(hostId)
         novaApps.remove(hostId)
         novaByAppId.remove(hostId)
@@ -301,14 +317,13 @@ class HostRepository(
             return@flow
         }
         try {
-            if (details.activeAddress == null) {
-                val fresh = backend.poll(details)
-                if (fresh == null) {
-                    emit(PairingState.Failed(PairingFailure.UNREACHABLE))
-                    return@flow
-                }
-                synchronized(details) { details.update(fresh) }
+            // Always ask first: a PIN for a PC that's asleep could never be entered.
+            val fresh = backend.poll(details)
+            if (fresh == null) {
+                emit(PairingState.Failed(PairingFailure.UNREACHABLE))
+                return@flow
             }
+            synchronized(details) { details.update(fresh) }
             if (backend.isPaired(details) && details.serverCert != null) {
                 markPaired(details, null, null)
                 emit(PairingState.Paired)
@@ -317,7 +332,22 @@ class HostRepository(
             val code = pin ?: backend.generatePin()
             emit(PairingState.GeneratingPin(code))
             emit(PairingState.WaitingForHost)
-            val outcome = backend.pair(details, code)
+            // The exchange blocks in OkHttp until the PIN is typed on the PC, and cancelling a
+            // coroutine doesn't interrupt that. Run it outside this flow so leaving (Back) or the
+            // timeout returns at once and frees the host, and abort the request itself.
+            val call = scope.async(io) { runCatching { backend.pair(details, code) } }
+            val outcome = try {
+                withTimeoutOrNull(pairTimeoutMs) { call.await() }?.getOrThrow()
+            } finally {
+                if (!call.isCompleted) {
+                    backend.cancelPair(details)
+                    call.cancel()
+                }
+            }
+            if (outcome == null) {
+                emit(PairingState.Failed(PairingFailure.FAILED, "Nobody entered the PIN on ${details.name} in time. Try again."))
+                return@flow
+            }
             emit(
                 when (outcome.state) {
                     PairState.PAIRED -> {
@@ -361,14 +391,23 @@ class HostRepository(
     /** Emits the host's app list now and after every [appPollIntervalMs] while collected. */
     fun apps(hostId: String): Flow<List<HostApp>> {
         val polled = flow {
-            var last: List<HostApp>? = null
+            _hosts.first { it != null } // saved hosts (and their lists) first
+            var last = savedApps(hostId)
+            // The saved list shows at once; a sleeping PC takes seconds to fail.
+            last?.let { emit(PolledApps(it, ok = false, atNs = System.nanoTime())) }
             while (currentCoroutineContext().isActive) {
                 val at = System.nanoTime()
                 val list = loadApps(hostId)
                 if (list != null) last = list
                 // A failed fetch keeps the last list, but not its "running" (the host can't say now).
-                last?.let { emit(PolledApps(it, ok = list != null, atNs = at)) }
-                delay(appPollIntervalMs)
+                // With no list at all it is empty, so screens can say the PC isn't answering.
+                emit(PolledApps(last.orEmpty(), ok = list != null, atNs = at))
+                if (list == null && currentHost(hostId)?.state != HostState.ONLINE) {
+                    // Fetch again as soon as a poll, Retry or Wake finds the host.
+                    withTimeoutOrNull(appPollIntervalMs) { _hosts.first { l -> l?.any { it.id == hostId && it.state == HostState.ONLINE } == true } }
+                } else {
+                    delay(appPollIntervalMs)
+                }
             }
         }
         return combine(polled, runningMarks.map { it[hostId] }.distinctUntilChanged()) { p, mark -> withRunning(p, mark) }
@@ -389,6 +428,7 @@ class HostRepository(
             val merged = mergeApps(gameStream, novaList, details.runningGameId)
             val novaById = novaList.associateBy { it.id }
             novaByAppId[hostId] = merged.mapNotNull { app -> app.novaId?.let { novaById[it] }?.let { app.id to it } }.toMap()
+            saveApps(hostId, merged)
             merged
         } catch (e: CancellationException) {
             throw e
@@ -506,9 +546,23 @@ class HostRepository(
         }
     }
 
+    private fun savedApps(hostId: String): List<HostApp>? =
+        lastApps[hostId] ?: store.appList(hostId)?.let(::decodeApps)?.also { lastApps[hostId] = it }
+
+    private fun saveApps(hostId: String, apps: List<HostApp>) {
+        val plain = apps.map { it.copy(running = false) }
+        if (lastApps.put(hostId, plain) != plain) store.saveAppList(hostId, encodeApps(plain))
+    }
+
+    private fun dropApps(hostId: String) {
+        lastApps.remove(hostId)
+        store.saveAppList(hostId, null)
+    }
+
     private fun currentHost(hostId: String): Host? = known[hostId]?.let { d -> synchronized(d) { d.toHost(nova[hostId]) } }
 
     private fun publish() {
+        if (!loaded) return
         _hosts.value = known.keys.mapNotNull(::currentHost).sortedBy { it.name.lowercase() }
     }
 
@@ -527,6 +581,37 @@ class HostRepository(
     }
 
     companion object {
+        /** The saved form of an app list (commands are left out: they need the host anyway). */
+        internal fun encodeApps(apps: List<HostApp>): String = org.json.JSONArray(
+            apps.map { a ->
+                org.json.JSONObject()
+                    .put("id", a.id).put("name", a.name).put("novaId", a.novaId)
+                    .put("art", org.json.JSONArray(a.availableArt.map { it.name }))
+                    .put("hdr", a.hdrSupported).put("lastPlayed", a.lastPlayed)
+                    .put("playtime", a.playtimeSeconds).put("mode", a.modeDefault?.name)
+            },
+        ).toString()
+
+        /** Null when [json] isn't a saved list. */
+        internal fun decodeApps(json: String): List<HostApp>? = runCatching {
+            val arr = org.json.JSONArray(json)
+            (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                val art = o.getJSONArray("art")
+                HostApp(
+                    id = o.getString("id"),
+                    name = o.getString("name"),
+                    running = false,
+                    novaId = o.optString("novaId").ifEmpty { null },
+                    availableArt = (0 until art.length()).mapNotNull { ArtKind.entries.firstOrNull { k -> k.name == art.getString(it) } }.toSet(),
+                    hdrSupported = o.optBoolean("hdr"),
+                    lastPlayed = if (o.has("lastPlayed")) o.getLong("lastPlayed") else null,
+                    playtimeSeconds = if (o.has("playtime")) o.getLong("playtime") else null,
+                    modeDefault = io.github.fenyx.nebula.engine.NovaDisplayMode.entries.firstOrNull { it.name == o.optString("mode") },
+                )
+            }
+        }.getOrNull()
+
         /**
          * An app list's "running" flags, corrected by a newer [mark]: a quit or a fresh "nothing
          * runs" clears them at once, and an unreachable host shows nothing running (it can't say).

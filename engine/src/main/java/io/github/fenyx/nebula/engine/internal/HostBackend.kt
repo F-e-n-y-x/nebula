@@ -25,7 +25,11 @@ interface HostBackend {
     /** True when the host already considers this client paired. */
     fun isPaired(details: ComputerDetails): Boolean
 
+    /** Blocks until the PIN is entered on the host (getservercert has no read timeout); see [cancelPair]. */
     fun pair(details: ComputerDetails, pin: String): PairOutcome
+
+    /** Aborts a [pair] call blocked on [details] (it then throws IOException). */
+    fun cancelPair(details: ComputerDetails)
 
     fun unpair(details: ComputerDetails)
 
