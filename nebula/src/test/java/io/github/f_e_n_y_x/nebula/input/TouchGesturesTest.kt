@@ -10,6 +10,7 @@ import org.junit.Test
 
 private class FakeInput(private val touchSupported: Boolean = true) : RemoteInput {
     val events = mutableListOf<String>()
+    val touches = mutableListOf<Pair<Float, Float>>()
     var dx = 0
     var dy = 0
     override fun key(event: KeyEvent) = true
@@ -20,7 +21,7 @@ private class FakeInput(private val touchSupported: Boolean = true) : RemoteInpu
     override fun button(button: MouseButton, down: Boolean) { events += "$button ${if (down) "down" else "up"}" }
     override fun scroll(amount: Int) { events += "scroll" }
     override fun scrollHorizontal(amount: Int) { events += "hscroll" }
-    override fun touch(type: Byte, pointerId: Int, x: Float, y: Float): Boolean { events += "touch $type $pointerId"; return touchSupported }
+    override fun touch(type: Byte, pointerId: Int, x: Float, y: Float): Boolean { events += "touch $type $pointerId"; touches += x to y; return touchSupported }
     override fun gamepad(controller: Int, activeMask: Int, buttons: Int, lt: Int, rt: Int, lx: Int, ly: Int, rx: Int, ry: Int) = Unit
     override fun gamepadArrived(controller: Int, activeMask: Int, type: Byte, supportedButtons: Int, capabilities: Short) = Unit
 }
@@ -259,6 +260,26 @@ class TouchGesturesTest {
             val r = videoRect(m, cw, ch, vw, vh, p, 30, 70)
             assertTrue(r.width > 0f && r.height > 0f)
         }
+    }
+
+    @Test
+    fun `a steady finger stays where it landed until it leaves the radius`() {
+        config = config.copy(mode = TouchMode.TOUCH, steadyPx = 20f)
+        g.down(Finger(0, 100f, 100f), 0)
+        g.move(listOf(Finger(0, 110f, 105f)), 10)
+        g.move(listOf(Finger(0, 200f, 100f)), 20)
+        g.move(listOf(Finger(0, 105f, 100f)), 30) // back near the start: it has left, so it moves
+        g.up(Finger(0, 105f, 100f), 40)
+        assertEquals(listOf(0.1f to 0.2f, 0.1f to 0.2f, 0.2f to 0.2f, 0.105f to 0.2f, 0.105f to 0.2f), out.touches)
+    }
+
+    @Test
+    fun `without a steady radius direct touch follows every move`() {
+        config = config.copy(mode = TouchMode.TOUCH)
+        g.down(Finger(0, 100f, 100f), 0)
+        g.move(listOf(Finger(0, 101f, 100f)), 10)
+        g.up(Finger(0, 102f, 100f), 20)
+        assertEquals(listOf(0.1f, 0.101f, 0.102f), out.touches.map { it.first })
     }
 
     @Test

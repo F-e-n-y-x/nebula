@@ -382,12 +382,11 @@ enum class MotionType(internal val wire: Byte) {
 
 /**
  * Host-to-client features the engine receives but Nebula doesn't implement yet. Each is reported
- * through [StreamListener.onUnsupportedHostFeature] instead of being dropped silently; [plannedFor]
- * is the Nebula release that is meant to add it.
+ * through [StreamListener.onUnsupportedHostFeature] instead of being dropped silently.
  */
-enum class HostFeature(val title: String, val plannedFor: String, val why: String) {
-    ADAPTIVE_TRIGGERS("Adaptive triggers", "0.4", "Android has no public API for DualSense trigger effects; they need the USB driver path."),
-    DS5_HAPTICS("DualSense haptics", "0.4", "Host-authored DualSense haptics need the USB driver path."),
+enum class HostFeature(val title: String, val why: String) {
+    ADAPTIVE_TRIGGERS("Adaptive triggers", "Android has no public API for DualSense trigger effects; they need the USB driver path."),
+    DS5_HAPTICS("DualSense haptics", "Host-authored DualSense haptics need the USB driver path."),
 }
 
 /** Why a stream ended. */

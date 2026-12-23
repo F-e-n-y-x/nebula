@@ -9,6 +9,7 @@ import android.os.Looper
 import android.view.SurfaceHolder
 import com.limelight.LimeLog
 import com.limelight.binding.audio.SmartAudioRenderer
+import com.limelight.binding.input.KeyboardTranslator
 import com.limelight.binding.video.MediaCodecDecoderRenderer
 import com.limelight.binding.video.PerfOverlayListener
 import com.limelight.binding.video.PerformanceInfo
@@ -17,6 +18,7 @@ import com.limelight.nvstream.NvConnection
 import com.limelight.nvstream.NvConnectionListener
 import com.limelight.nvstream.RemoteTextContext
 import com.limelight.nvstream.http.AdaptiveBitrateService
+import com.limelight.nvstream.input.KeyboardPacket
 import com.limelight.nvstream.jni.MoonBridge
 import com.limelight.utils.BandwidthMeter
 import io.github.fenyx.nebula.engine.framegen.FramegenController
@@ -412,9 +414,13 @@ class StreamSession internal constructor(
     }
 
     /** Ends the stream and asks the host to close the running app. */
-    fun quit() {
+    fun quit(lockPc: Boolean = false) {
+        val lock = lockPc && isConnected
         if (!beginEnd(StreamEndReason.USER_QUIT)) return
-        Thread({ connection.doStopAndQuit() }, "nebula-quit").start()
+        Thread({
+            if (lock) pressLock()
+            connection.doStopAndQuit()
+        }, "nebula-quit").start()
     }
 
     /**
@@ -422,18 +428,32 @@ class StreamSession internal constructor(
      * runs (on a background thread) once the connection is fully torn down and a new stream may
      * start; right away if the session was already ending.
      */
-    fun disconnect(onStopped: (() -> Unit)? = null) {
+    fun disconnect(lockPc: Boolean = false, onStopped: (() -> Unit)? = null) {
+        val lock = lockPc && isConnected
         if (!beginEnd(StreamEndReason.USER_QUIT)) {
             onStopped?.invoke()
             return
         }
         Thread({
             try {
+                if (lock) pressLock()
                 connection.stop()
             } finally {
                 onStopped?.invoke()
             }
         }, "nebula-stop").start()
+    }
+
+    /** Win + L, while the connection is still up. Blocks briefly so the keys are sent before it closes. */
+    private fun pressLock() {
+        val win = KeyboardTranslator.VK_LWIN.toShort()
+        val l = KeyboardTranslator.VK_L.toShort()
+        connection.sendKeyboardInput(win, KeyboardPacket.KEY_DOWN, 0, 0)
+        connection.sendKeyboardInput(l, KeyboardPacket.KEY_DOWN, KeyboardPacket.MODIFIER_META, 0)
+        Thread.sleep(LOCK_KEYS_MS)
+        connection.sendKeyboardInput(l, KeyboardPacket.KEY_UP, KeyboardPacket.MODIFIER_META, 0)
+        connection.sendKeyboardInput(win, KeyboardPacket.KEY_UP, 0, 0)
+        Thread.sleep(LOCK_KEYS_MS)
     }
 
     /** Asks the host to scale its desktop UI (text, icons) to [percent]; true once it accepted. */
@@ -621,7 +641,7 @@ class StreamSession internal constructor(
         val before = _unsupported.value
         if (feature in before) return
         _unsupported.value = before + feature
-        LimeLog.info("Host used ${feature.name}; not supported by Nebula yet (planned for ${feature.plannedFor})")
+        LimeLog.info("Host used ${feature.name}; not supported by Nebula: ${feature.why}")
         onMain { listener.onUnsupportedHostFeature(feature) }
     }
 
@@ -777,6 +797,9 @@ private fun videoCodecName(format: Int): String? = when {
 
 /** Round trips timed by [StreamSession.testConnection]; the first (connection setup) is dropped. */
 private const val LATENCY_SAMPLES = 6
+
+/** How long the lock keys are held, and how long they get to leave before the connection closes. */
+private const val LOCK_KEYS_MS = 80L
 
 /** V+ waits this long for the host's first cursor update before going back to the in-video cursor. */
 internal const val CURSOR_TIMEOUT_MS = 1500L

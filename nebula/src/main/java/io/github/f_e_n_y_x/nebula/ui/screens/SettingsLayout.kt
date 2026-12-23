@@ -69,7 +69,7 @@ internal object SettingsLayout {
     private val touchOnly = setOf(
         "list_native_mouse_mode_preset", "pref_enable_double_click_drag", "seekbar_double_tap_time_threshold",
         "checkbox_enable_keyboard_toggle_in_native_touch", "seekbar_keyboard_toggle_fingers_native_touch",
-        "checkbox_enhanced_touch_on_which_side", "enhanced_touch_zone_divider", "pointer_velocity_factor", "checkbox_touchscreen_trackpad",
+        "checkbox_enhanced_touch_on_which_side", "enhanced_touch_zone_divider", "pointer_velocity_factor", "checkbox_touchscreen_trackpad", "seekbar_flat_region_pixels",
         "checkbox_half_height_osc_portrait", "checkbox_only_show_L3R3", "checkbox_show_guide_button",
         "checkbox_show_onscreen_controls", "nebula_osc_with_gamepad", "seekbar_osc_opacity",
     )
@@ -124,6 +124,8 @@ internal object SettingsLayout {
         "checkbox_enable_spatializer" to ("Spatial audio" to "Use Android's spatial audio for the stream (Android 13 and later)."),
         "config_sync_export" to ("Save a backup file" to "Your settings, layouts and paired PCs, in one file."),
         "config_sync_import" to ("Restore from a backup file" to "Bring back settings, layouts and paired PCs from a backup."),
+        "checkbox_lock_screen_after_disconnect" to ("Lock the PC after a stream" to "Presses Win + L on the PC when you disconnect or quit."),
+        "seekbar_flat_region_pixels" to ("Steady long press" to "For direct touch: a finger that stays inside this distance doesn't move on the PC. 0 turns it off."),
         "checkbox_full_range" to ("Force full color range" to "Only if the picture looks washed out or too dark."),
         "seekbar_resolutions_scale" to ("Host render resolution scale" to "Asks the PC to render above or below the stream size. Above 100% costs more GPU."),
     )

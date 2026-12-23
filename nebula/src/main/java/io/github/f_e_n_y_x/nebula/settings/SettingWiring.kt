@@ -22,16 +22,16 @@ sealed interface Wiring {
     /** A V+ action Nebula performs (export, import, custom resolutions, reset). */
     data object Action : Wiring
 
-    /** Not built yet ([release], [why]); hidden from Settings until it is. */
-    data class ComingSoon(val release: String, val why: String) : Wiring
+    /** Nebula doesn't do this ([why]); hidden from Settings, and the stored value is kept. */
+    data class NotBuilt(val why: String) : Wiring
 
     /** Deliberately not part of Nebula ([why]); hidden from Settings. */
     data class NotInNebula(val why: String) : Wiring
 }
 
-private const val DS5 = "DualSense haptics and the USB controller driver are coming in 0.4."
+private const val DS5 = "Needs a USB driver for controllers, which Nebula doesn't have."
 private const val CROWN = "Nebula's controls profiles replace Crown: Settings → On-screen controls → Open controls editor, where V+ Crown profiles can be imported."
-private const val DIAG = "The diagnostics screens are being rebuilt for 0.3.0."
+private const val DIAG = "See Settings → Diagnostics."
 
 private val RUMBLE = setOf("rumble", "rumbleTriggers", "setControllerLED")
 private val MOTION = setOf("setMotionEventState")
@@ -44,13 +44,13 @@ val settingWiring: Map<String, Wiring> = mapOf(
     "seekbar_bitrate_kbps" to Wiring.Engine("bitrate"),
     "seekbar_resolutions_scale" to Wiring.Engine("resolutionScale"),
     "custom_resolutions" to Wiring.Action,
-    "checkbox_adaptive_bitrate" to Wiring.ComingSoon("0.5", "Adaptive bitrate needs Nova's ABR endpoints."),
-    "list_abr_mode" to Wiring.ComingSoon("0.5", "Adaptive bitrate needs Nova's ABR endpoints."),
+    "checkbox_adaptive_bitrate" to Wiring.Native,
+    "list_abr_mode" to Wiring.Native,
     "frame_pacing" to Wiring.Engine("framePacing"),
     "checkbox_enable_host_cadence_precise_sync" to Wiring.Engine("enableHostCadencePreciseSync"),
     "checkbox_unlock_fps" to Wiring.NotInNebula("Nebula's frame-rate control always offers every rate, up to 240 fps."),
     "checkbox_show_low_resolution_presets" to Wiring.NotInNebula("Nebula's resolution control has its own sizes; add any other under Custom."),
-    "checkbox_reduce_refresh_rate" to Wiring.ComingSoon("0.4", "Arrives with the 120 Hz display work."),
+    "checkbox_reduce_refresh_rate" to Wiring.NotBuilt("Nebula picks the display's rate itself."),
     "seekbar_output_buffer_queue_limit" to Wiring.Engine("outputBufferQueueLimit"),
     "checkbox_force_mtk_max_operating_rate" to Wiring.Engine("forceMtkMaxOperatingRate"),
     "list_hevc_low_latency_mode" to Wiring.Engine("hevcLowLatencyMode"),
@@ -67,17 +67,17 @@ val settingWiring: Map<String, Wiring> = mapOf(
     "checkbox_enable_sops" to Wiring.Engine("enableSops"),
     "list_screen_combination_mode" to Wiring.Engine("screenCombinationMode"),
     "checkbox_host_audio" to Wiring.Engine("playHostAudio"),
-    "checkbox_lock_screen_after_disconnect" to Wiring.ComingSoon("0.4", "Locking the PC after a stream needs a Nova host command."),
+    "checkbox_lock_screen_after_disconnect" to Wiring.Nebula(),
     "list_quit_behavior" to Wiring.Nebula(),
     "checkbox_swap_quit_and_disconnect" to Wiring.Nebula(),
     "checkbox_control_only" to Wiring.Engine("controlOnly"),
     "list_background_stream_behavior" to Wiring.Nebula(),
     "checkbox_clipboard_sync_text" to Wiring.Engine("enableClipboardSyncText"),
     "checkbox_clipboard_sync_image" to Wiring.Engine("enableClipboardSyncImage"),
-    "checkbox_resume_stream" to Wiring.ComingSoon("0.4", "Resume from the Continue tile on Home meanwhile."),
+    "checkbox_resume_stream" to Wiring.NotInNebula("Set this with \"When Nebula goes to the background\"."),
     "checkbox_extreme_resume" to Wiring.NotInNebula("Set this with \"When Moonlight goes to the background\" and the grace period under Advanced."),
     "checkbox_background_audio" to Wiring.Nebula(),
-    "checkbox_enable_stun" to Wiring.ComingSoon("0.4", "Arrives with remote (Tailscale) awareness."),
+    "checkbox_enable_stun" to Wiring.NotInNebula("Add the PC's internet or Tailscale address under Addresses in its menu."),
     // Display
     "video_format" to Wiring.Engine("videoFormat"),
     "checkbox_enable_hdr" to Wiring.Engine("enableHdr"),
@@ -86,18 +86,18 @@ val settingWiring: Map<String, Wiring> = mapOf(
     "seekbar_hdr_peak_brightness_nits" to Wiring.Engine("hdrPeakBrightnessNits"),
     "list_hdr_mode" to Wiring.Engine("hdrMode"),
     "checkbox_full_range" to Wiring.Engine("fullRange"),
-    "capability_diagnostic" to Wiring.ComingSoon("0.3.0", DIAG),
-    "checkbox_enable_pip" to Wiring.ComingSoon("0.4", "Picture-in-picture isn't built yet."),
+    "capability_diagnostic" to Wiring.NotInNebula(DIAG),
+    "checkbox_enable_pip" to Wiring.NotBuilt("Nebula has no picture-in-picture."),
     "checkbox_stretch_video" to Wiring.Native,
     "checkbox_reverse_resolution" to Wiring.Engine("reverseResolution"),
     "checkbox_rotable_screen" to Wiring.Nebula(),
-    "use_external_display" to Wiring.ComingSoon("0.4", "External display output isn't built yet."),
+    "use_external_display" to Wiring.NotBuilt("Nebula has no external display output."),
     "list_screen_position" to Wiring.Nebula(),
     "seekbar_screen_offset_x" to Wiring.Nebula(),
     "seekbar_screen_offset_y" to Wiring.Nebula(),
     // Stats & stream menu
     "checkbox_disable_warnings" to Wiring.NotInNebula("Nebula doesn't pop stream warnings; connection quality shows in the stats overlay."),
-    "game_menu_cards" to Wiring.ComingSoon("0.4", "Choosing which stream-menu sections show isn't built yet."),
+    "game_menu_cards" to Wiring.NotBuilt("The stream menu's sections are fixed."),
     "checkbox_enable_float_ball" to Wiring.Nebula(),
     "list_float_ball_position" to Wiring.Nebula(),
     "seekbar_float_ball_auto_hide_delay" to Wiring.Nebula(),
@@ -141,24 +141,24 @@ val settingWiring: Map<String, Wiring> = mapOf(
     "seekbar_mic_balance_target" to Wiring.Engine("micBalanceTargetPercent"),
     "checkbox_mic_voice_enhancement" to Wiring.Engine("micVoiceEnhancementEnabled"),
     // Gamepads
-    "controller_diagnostic" to Wiring.ComingSoon("0.3.0", DIAG),
-    "controller_mouse_settings" to Wiring.ComingSoon("0.4", "Using a controller as a mouse isn't built yet."),
+    "controller_diagnostic" to Wiring.NotInNebula(DIAG),
+    "controller_mouse_settings" to Wiring.NotBuilt("A controller can't be used as a mouse."),
     "seekbar_deadzone" to Wiring.Nebula(),
-    "stick_calibration" to Wiring.ComingSoon("0.3.0", DIAG),
-    "checkbox_combine_joycons" to Wiring.ComingSoon("0.4", "Joy-Con pairs show as two controllers for now."),
+    "stick_calibration" to Wiring.NotInNebula(DIAG),
+    "checkbox_combine_joycons" to Wiring.NotBuilt("A pair of Joy-Cons counts as two controllers."),
     "checkbox_multi_controller" to Wiring.Nebula(),
     "checkbox_enable_start_key_menu" to Wiring.NotInNebula("Start + Select opens Nebula's stream menu instead."),
-    "checkbox_usb_driver" to Wiring.ComingSoon("0.4", DS5),
+    "checkbox_usb_driver" to Wiring.NotBuilt(DS5),
     "list_host_gamepad_selection" to Wiring.Engine("hostGamepadSelection"),
-    "checkbox_experimental_haptic_protocols" to Wiring.ComingSoon("0.4", DS5),
-    "checkbox_usb_bind_all" to Wiring.ComingSoon("0.4", DS5),
-    "list_dualsense_output_mode" to Wiring.ComingSoon("0.4", DS5),
-    "checkbox_dualsense_direct_bluetooth" to Wiring.ComingSoon("0.4", DS5),
-    "checkbox_dualsense_wireless_bridge" to Wiring.ComingSoon("0.4", DS5),
+    "checkbox_experimental_haptic_protocols" to Wiring.NotBuilt(DS5),
+    "checkbox_usb_bind_all" to Wiring.NotBuilt(DS5),
+    "list_dualsense_output_mode" to Wiring.NotBuilt(DS5),
+    "checkbox_dualsense_direct_bluetooth" to Wiring.NotBuilt(DS5),
+    "checkbox_dualsense_wireless_bridge" to Wiring.NotBuilt(DS5),
     "list_game_rumble_mode" to Wiring.Native,
     "seekbar_vibrate_fallback_strength" to Wiring.Native,
     "checkbox_flip_face_buttons" to Wiring.Nebula(),
-    "checkbox_gamepad_touchpad_as_mouse" to Wiring.ComingSoon("0.4", "Controller touchpads aren't passed through yet."),
+    "checkbox_gamepad_touchpad_as_mouse" to Wiring.NotBuilt("Controller touchpads aren't passed through."),
     "checkbox_gamepad_motion_sensors" to Wiring.Native,
     "checkbox_gamepad_motion_fallback" to Wiring.Native,
     // Touch, mouse & keyboard
@@ -167,19 +167,19 @@ val settingWiring: Map<String, Wiring> = mapOf(
     "checkbox_touch_keyboard_auto_invoke" to Wiring.Engine("touchKeyboardAutoInvoke"),
     "pref_enable_double_click_drag" to Wiring.Nebula(),
     "seekbar_double_tap_time_threshold" to Wiring.Nebula(),
-    "checkbox_special_key_map" to Wiring.ComingSoon("0.4", "Keyboard shortcuts for stream actions aren't built yet; double Esc opens the menu."),
-    "checkbox_mouse_middle" to Wiring.ComingSoon("0.4", "This V+ workaround for some mice isn't ported yet."),
-    "checkbox_mouse_wheel" to Wiring.ComingSoon("0.4", "This V+ workaround for some mice isn't ported yet."),
-    "checkbox_sync_touch_event_with_display" to Wiring.ComingSoon("0.4", "Arrives with the 120 Hz display work."),
+    "checkbox_special_key_map" to Wiring.NotBuilt("Double Esc opens the menu, which has the shortcut keys."),
+    "checkbox_mouse_middle" to Wiring.NotBuilt("A workaround for some mice that Nebula doesn't have."),
+    "checkbox_mouse_wheel" to Wiring.NotBuilt("A workaround for some mice that Nebula doesn't have."),
+    "checkbox_sync_touch_event_with_display" to Wiring.NotBuilt("Touch always follows the display's refresh."),
     "checkbox_enable_keyboard_toggle_in_native_touch" to Wiring.Nebula(),
     "seekbar_keyboard_toggle_fingers_native_touch" to Wiring.Nebula(),
     "checkbox_mouse_nav_buttons" to Wiring.Nebula(),
     "checkbox_absolute_mouse_mode" to Wiring.Nebula(),
     "checkbox_enable_esc_menu" to Wiring.Nebula(),
     "list_esc_menu_key" to Wiring.Nebula(),
-    "checkbox_optimize_hardware_touchpad" to Wiring.ComingSoon("0.4", "Arrives with tablet keyboard and touchpad polish."),
+    "checkbox_optimize_hardware_touchpad" to Wiring.NotBuilt("Nebula has no special handling for tablet keyboard touchpads."),
     "checkbox_enable_enhanced_touch" to Wiring.Nebula(),
-    "seekbar_flat_region_pixels" to Wiring.ComingSoon("0.4", "Split touch uses a fixed long-press radius for now."),
+    "seekbar_flat_region_pixels" to Wiring.Nebula(),
     "checkbox_enhanced_touch_on_which_side" to Wiring.Nebula(),
     "enhanced_touch_zone_divider" to Wiring.Nebula(),
     "pointer_velocity_factor" to Wiring.Nebula(),
@@ -212,12 +212,12 @@ val settingWiring: Map<String, Wiring> = mapOf(
 /** How the generic settings row should present [key]. */
 sealed interface RowState {
     data object Live : RowState
-    data class Coming(val release: String, val why: String) : RowState
+    data class NotBuilt(val why: String) : RowState
     data class Unavailable(val why: String) : RowState
 }
 
 fun rowState(key: String): RowState = when (val w = settingWiring[key]) {
-    is Wiring.ComingSoon -> RowState.Coming(w.release, w.why)
+    is Wiring.NotBuilt -> RowState.NotBuilt(w.why)
     is Wiring.NotInNebula -> RowState.Unavailable(w.why)
     null -> RowState.Unavailable("Not wired up in Nebula.")
     else -> RowState.Live

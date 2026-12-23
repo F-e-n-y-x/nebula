@@ -48,6 +48,8 @@ data class TouchConfig(
     val keyboardFingers: Int = 3,
     /** Movement (px) below which a touch still counts as a tap. */
     val slopPx: Float = 14f,
+    /** Direct touch: a finger within this many px of where it landed stays there on the PC. */
+    val steadyPx: Float = 0f,
 )
 
 /** The decoded video's rectangle inside the input view, in view pixels. */
@@ -106,6 +108,8 @@ class TouchGestures(
     private var scrollAccY = 0f
     private var lastCentroid: Pair<Float, Float>? = null
     private val touching = mutableSetOf<Int>()
+    /** Fingers that haven't left [TouchConfig.steadyPx] yet, as they landed. */
+    private val steady = mutableMapOf<Int, Finger>()
 
     /** True while one finger has been down without moving; the view uses it to schedule [longPress]. */
     val awaitingLongPress get() = maxFingers == 1 && !moved && !held && !dragging
@@ -307,14 +311,24 @@ class TouchGestures(
         o.position((v.normX(f.x) * v.width).toInt(), (v.normY(f.y) * v.height).toInt(), v.width.toInt(), v.height.toInt())
     }
 
-    private fun touch(o: RemoteInput, type: Byte, f: Finger) {
+    private fun touch(o: RemoteInput, type: Byte, finger: Finger) {
         val v = video()
+        val f = steadied(type, finger)
         val ok = o.touch(type, f.id, v.normX(f.x), v.normY(f.y))
         if (!ok && type == TOUCH_DOWN && !touchUnsupported) {
             touchUnsupported = true
             callbacks.onTouchUnsupported()
         }
         if (type == TOUCH_DOWN) touching += f.id else if (type == TOUCH_UP) touching -= f.id
+    }
+
+    /** [f], or where it landed while it hasn't moved further than the steady radius. */
+    private fun steadied(type: Byte, f: Finger): Finger {
+        if (type == TOUCH_DOWN) { steady[f.id] = f; return f }
+        val at = steady[f.id] ?: return f
+        val still = hypot(f.x - at.x, f.y - at.y) <= config().steadyPx
+        if (!still || type == TOUCH_UP) steady -= f.id
+        return if (still) at else f
     }
 
     private fun centroid(all: List<Finger>): Pair<Float, Float>? =

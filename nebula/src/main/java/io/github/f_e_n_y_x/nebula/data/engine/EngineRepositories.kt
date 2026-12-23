@@ -562,7 +562,7 @@ class EngineStreamRepository(
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     override val unsupportedFeatures: Flow<List<String>> =
-        current.flatMapLatest { s -> s?.unsupportedHostFeatures?.map { set -> set.map { "${it.title} (coming in ${it.plannedFor})" } } ?: kotlinx.coroutines.flow.flowOf(emptyList()) }
+        current.flatMapLatest { s -> s?.unsupportedHostFeatures?.map { set -> set.map { it.title } } ?: kotlinx.coroutines.flow.flowOf(emptyList()) }
 
     override fun start(game: Game, mode: DisplayMode, settings: StreamSettings, target: StreamTarget): Flow<StreamState> = callbackFlow {
         val surface = target as? SurfaceStreamTarget ?: error("The engine streams into a SurfaceStreamTarget")
@@ -609,7 +609,9 @@ class EngineStreamRepository(
 
     override fun stop(quitApp: Boolean) {
         val s = session ?: return
-        if (quitApp) s.quit() else s.disconnect()
+        // The user ended it: a reconnect or a resolution change never locks the PC.
+        val lock = legacy.prefs.getBoolean("checkbox_lock_screen_after_disconnect", false)
+        if (quitApp) s.quit(lock) else s.disconnect(lock)
     }
 
     /**
