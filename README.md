@@ -44,7 +44,8 @@ with the whole Moonlight V+ streaming engine underneath, and works best with
 - ▶️ **Now playing** — Resume or Quit the game running on the PC; a notification if you leave it running.
 - ⚡ **Quick resume** — Quick Settings tile, home-screen widget and launcher shortcut that wake the PC
   and pick up where you left off.
-- 🔎 **Finds your PC automatically**, pairs under a real name, and **wakes or sleeps the PC**.
+- 🔎 **Finds your PC automatically**, pairs under a real name, and **wakes or sleeps the PC**. Remove one
+  you no longer use from its ⋮ menu.
 - ⭐ **Favourites** pinned to the top.
 
 **Streaming**
@@ -53,6 +54,8 @@ with the whole Moonlight V+ streaming engine underneath, and works best with
   FSR, sharpening and power mode when the host is Nova.
 - 📶 **Adaptive bitrate** and a **connection test** that suggests a bitrate.
 - 📐 **Live resolution switch** and **rotation** without reconnecting.
+- 📱 **Avoid the camera** and **Avoid rounded corners** — the PC draws at the size that fits, so nothing is
+  hidden or stretched.
 - ✨ **Frame generation** (60 → 120 fps) and **upscaling** (Sharpen, SGSR 1, FSR 1), with a device
   self-test and automatic off when the phone gets hot.
 - 🧭 **Quick toggles** at the top of the stream menu — pin as many as you like, reorder them,
@@ -61,7 +64,7 @@ with the whole Moonlight V+ streaming engine underneath, and works best with
 
 **Input**
 - 🖱️ **Virtual mouse** and a **local cursor**: the PC's pointer drawn on the device, so it moves instantly.
-- ⌨️ **PC keyboard**, and an **auto keyboard** that opens when you tap a text field on the PC.
+- ⌨️ **PC keyboard** (also with a controller or TV remote; Floating and Mini styles), and an **auto keyboard** that opens when you tap a text field on the PC.
 - 🔘 **Float ball** — drag it anywhere; tap for the menu, double tap for the keyboard, long press to
   show or hide the on-screen controls.
 - 🕹️ **Controllers** — correct mapping, rumble and trigger rumble, gyro aiming, audio haptics.
