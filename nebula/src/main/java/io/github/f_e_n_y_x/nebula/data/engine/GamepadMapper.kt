@@ -98,8 +98,8 @@ class GamepadMapper(
     /** A pad's saved stick calibration (Settings → Diagnostics), or null for the global deadzone. */
     var calibrationOf: (deviceId: Int) -> StickCalibration? = StickCalibrations::forDevice
 
-    /** How many host controllers are mapped right now. */
-    val count: Int get() = pads.values.distinct().size
+    /** How many host controllers are mapped right now (pads that share a player are one). */
+    val count: Int get() = Integer.bitCount(activeMask)
 
     fun handles(event: InputEvent): Boolean =
         (event.isFromSource(InputDevice.SOURCE_GAMEPAD) || event.isFromSource(InputDevice.SOURCE_JOYSTICK)) &&
