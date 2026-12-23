@@ -96,6 +96,9 @@ fun FramegenMenuSection(
             notice = performFramegenToggle(state.toggle(want), onPause, { prefs.put(FramegenKeys.ENABLED, it) }, queued)
         }
         notice?.let { Text(it, style = Nebula.type.label, color = NebulaColors.warning, modifier = Modifier.padding(horizontal = s.dp(4))) }
+        if (state.status == FramegenPanelState.Status.NO_ENGINE) {
+            NebulaButton("Import Lossless.dll", onClick = onOpenSettings, icon = Icons.Outlined.Tune, modifier = Modifier.fillMaxWidth())
+        }
         if (state.offerCheckAfterStream || queued) {
             CheckAfterStream(queued, onQueue = {
                 val (w, h) = deviceResolution(ctx)

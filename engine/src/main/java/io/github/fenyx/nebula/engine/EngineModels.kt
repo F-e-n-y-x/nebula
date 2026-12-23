@@ -296,6 +296,8 @@ data class StreamStats(
     val targetBitrateKbps: Int = 0,
     /** Null while adaptive bitrate is off. */
     val abr: AbrState? = null,
+    /** The screen's refresh rate right now (adaptive refresh changes it); 0 when unknown. */
+    val displayHz: Float = 0f,
 )
 
 /** Controller motion sensor kinds, as the host names them. */

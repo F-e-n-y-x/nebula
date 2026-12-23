@@ -150,7 +150,11 @@ fun QuickToggleStrip(
         QuickToggle.CONTROLS -> QuickTileState.switch(ui.osc)
         QuickToggle.OUTSIDE_TOUCH -> QuickTileState.outside(outside)
         QuickToggle.FRAMEGEN -> QuickTileState.framegen(framegen.panel).let { st -> fgPending?.let { st.copy(on = it) } ?: st }
-        QuickToggle.UPSCALER -> QuickTileState.upscaler(framegen.upscalerConfig.mode, framegen.panel.upscalerLocked)
+        QuickToggle.UPSCALER -> QuickTileState.upscaler(
+            framegen.upscalerConfig.mode, framegen.panel.upscalerLocked,
+            // Outside a live stream (no stats yet) the tile shows the saved choice.
+            if (post == null) framegen.upscalerConfig.mode else UpscalerMode.of(post.upscaler),
+        )
         QuickToggle.STATS -> QuickTileState(ui.stats.enabled, if (ui.stats.enabled) ui.stats.layout.label else "Off")
         QuickToggle.GYRO -> QuickTileState.gyro(ui.motion.mode)
         QuickToggle.MIC -> QuickTileState.mic(micUi)

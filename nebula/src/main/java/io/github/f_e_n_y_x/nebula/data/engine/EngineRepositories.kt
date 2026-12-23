@@ -837,5 +837,6 @@ private fun EngineStats.toDomain(): StreamStats {
         hdr = hdr,
         targetBitrateKbps = targetBitrateKbps,
         abr = abr?.toDomain(),
+        displayHz = displayHz,
     )
 }

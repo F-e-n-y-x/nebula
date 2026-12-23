@@ -20,6 +20,7 @@ import io.github.fenyx.nebula.engine.framegen.FramegenOffReason
 import io.github.fenyx.nebula.engine.framegen.FramegenSelfTestRunner
 import io.github.fenyx.nebula.engine.framegen.FramegenStatus
 import io.github.fenyx.nebula.engine.framegen.GuardDecision
+import io.github.fenyx.nebula.engine.framegen.UpscalerMode
 import io.github.fenyx.nebula.engine.upscale.UpscalerStatus
 
 /** App-side frame generation: stage the bundled DLL, tell the user about auto-off. */
@@ -111,4 +112,5 @@ fun postProcessStats(fg: FramegenStatus, up: UpscalerStatus): PostProcessStats =
     upscalerLabel = up.active.label,
     upscaleMs = up.renderMs,
     upscaleOut = if (up.outputWidth > 0) "${up.inputWidth}×${up.inputHeight} → ${up.outputWidth}×${up.outputHeight}" else "",
+    upscalerNote = up.offReason?.takeIf { up.requested != UpscalerMode.OFF && !up.running },
 )

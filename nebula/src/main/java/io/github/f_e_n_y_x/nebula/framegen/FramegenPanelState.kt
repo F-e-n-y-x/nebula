@@ -130,7 +130,7 @@ fun framegenPanelState(
             S.CHECK_FAILED, "Check failed", T.DANGER,
             "The device check failed" + (failure?.let { ": ${it.title} (${it.detail})." } ?: ".") + " " + checkDetail,
         )
-        config.dllPath == null -> Quad(S.NO_ENGINE, "No engine", T.WARNING, FramegenOffReason.NO_ENGINE.message)
+        config.dllPath == null -> Quad(S.NO_ENGINE, "Needs Lossless.dll", T.WARNING, FramegenOffReason.NO_ENGINE.message)
         verdict == SelfTestVerdict.NOT_RUN -> Quad(S.NEEDS_CHECK, "Not checked", T.WARNING, checkDetail)
         config.enabled -> Quad(S.NOT_RUNNING, "Not running", T.NEUTRAL, post?.note ?: "Frame generation starts with the next stream.")
         else -> Quad(S.OFF, "Off", T.NEUTRAL, "Doubles the frame rate on this device, e.g. 60 fps streamed, 120 fps on screen. Adds about half a frame of latency.")
@@ -143,6 +143,7 @@ fun framegenPanelState(
             (if (upscaler.mode != UpscalerMode.OFF) " Your choice, ${upscaler.mode.label}, runs on streams without frame generation." else "")
         upscaler.mode == UpscalerMode.OFF -> "The decoder draws straight to the screen."
         post != null && post.upscaler != UpscalerMode.OFF.id -> "%s · %.1f ms".format(post.upscalerLabel, post.upscaleMs) + (if (post.upscaleOut.isNotEmpty()) " · ${post.upscaleOut}" else "")
+        post != null -> "Not running this stream: " + (post.upscalerNote ?: "it starts with the next stream.")
         else -> "Runs when frame generation isn't. Not for HDR streams."
     }
     return FramegenPanelState(

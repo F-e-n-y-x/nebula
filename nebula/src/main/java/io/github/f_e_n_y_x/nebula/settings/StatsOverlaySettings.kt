@@ -8,6 +8,7 @@ import io.github.f_e_n_y_x.nebula.domain.model.StreamStats
  */
 enum class StatMetric(val id: String, val label: String, val short: String) {
     FPS("render_fps", "Frame rate", "FPS"),
+    PRESENTED_FPS("presented_fps", "Frame rate on screen (frame generation included) and refresh rate", "Screen"),
     HOST_FPS("host_fps", "Host frame rate", "Host"),
     ONE_PERCENT_LOW("one_percent_low", "1% low frame rate", "1% low"),
     TOTAL_LATENCY("total_latency", "Total latency", "Latency"),
@@ -32,7 +33,7 @@ enum class StatMetric(val id: String, val label: String, val short: String) {
 /** Ready-made metric sets. */
 enum class StatPreset(val label: String, val metrics: List<StatMetric>) {
     MINIMAL("Minimal", listOf(StatMetric.FPS, StatMetric.TOTAL_LATENCY)),
-    GAMER("Gamer", listOf(StatMetric.FPS, StatMetric.ONE_PERCENT_LOW, StatMetric.TOTAL_LATENCY, StatMetric.NETWORK_LATENCY, StatMetric.PACKET_LOSS, StatMetric.BITRATE)),
+    GAMER("Gamer", listOf(StatMetric.FPS, StatMetric.PRESENTED_FPS, StatMetric.ONE_PERCENT_LOW, StatMetric.TOTAL_LATENCY, StatMetric.NETWORK_LATENCY, StatMetric.PACKET_LOSS, StatMetric.BITRATE)),
     NERD("Nerd", StatMetric.entries.toList()),
 }
 
@@ -120,7 +121,7 @@ data class StatsOverlaySettings(
             val saved = (all[METRICS_KEY] as? Set<String>)?.mapNotNull(StatMetric::fromId)
             val metrics = saved?.takeIf { it.isNotEmpty() }
                 ?: if (all[LEGACY_DETAIL_KEY] == "full") StatPreset.NERD.metrics
-                else listOf(StatMetric.FPS, StatMetric.BITRATE, StatMetric.TOTAL_LATENCY)
+                else listOf(StatMetric.FPS, StatMetric.PRESENTED_FPS, StatMetric.BITRATE, StatMetric.TOTAL_LATENCY)
             return StatsOverlaySettings(
                 enabled = all[ENABLED_KEY] as? Boolean ?: false,
                 // Keep the menu's order, not the set's.
@@ -147,6 +148,7 @@ data class StatsOverlaySettings(
 /** One formatted value for the overlay; [battery] is 0–100 or null when unknown. */
 fun StatMetric.format(x: StreamStats, battery: Int? = null): String = when (this) {
     StatMetric.FPS -> "${x.fps}"
+    StatMetric.PRESENTED_FPS -> "%.0f".format(x.presentedFps) + (if (x.displayHz > 0f) " · %.0f Hz".format(x.displayHz) else "")
     StatMetric.HOST_FPS -> "%.0f".format(x.hostFps)
     StatMetric.ONE_PERCENT_LOW -> "%.0f".format(x.onePercentLowFps)
     StatMetric.TOTAL_LATENCY -> "%.1f ms".format(x.latencyMs)
@@ -172,6 +174,7 @@ fun StatMetric.format(x: StreamStats, battery: Int? = null): String = when (this
 /** Label for [format] in the compact line: FPS reads as "120 fps", the rest as "Net 4 ms". */
 fun StatMetric.inline(x: StreamStats, battery: Int? = null): String = when (this) {
     StatMetric.FPS -> "${format(x, battery)} fps"
+    StatMetric.PRESENTED_FPS -> "screen %.0f fps".format(x.presentedFps) + (if (x.displayHz > 0f) " @%.0f Hz".format(x.displayHz) else "")
     StatMetric.RESOLUTION, StatMetric.CODEC, StatMetric.BITRATE, StatMetric.TOTAL_LATENCY -> format(x, battery)
     StatMetric.HOST_FPS -> "host ${format(x, battery)} fps"
     StatMetric.ONE_PERCENT_LOW -> "1% ${format(x, battery)}"

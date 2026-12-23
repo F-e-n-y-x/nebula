@@ -204,7 +204,15 @@ data class StreamStats(
     val targetBitrateKbps: Int = 0,
     /** Null while adaptive bitrate is off. */
     val abr: AbrInfo? = null,
-)
+    /** The screen's refresh rate right now; 0 when unknown. */
+    val displayHz: Float = 0f,
+) {
+    /**
+     * Frames reaching the screen per second: generated ones included while frame generation
+     * runs, else the decoded rate ([fps]).
+     */
+    val presentedFps: Float get() = post?.presentedFps?.takeIf { it > 0f } ?: fps.toFloat()
+}
 
 /** Clipboard sync for the running stream. */
 enum class ClipboardMode {
