@@ -27,7 +27,7 @@ class LauncherStore(context: Context) : LauncherRepository {
     }
 
     override val homeStyle: Flow<HomeStyle> = store.data
-        .map { p -> p[Keys.homeStyle]?.let { runCatching { HomeStyle.valueOf(it) }.getOrNull() } ?: HomeStyle.AUTO }
+        .map { p -> p[Keys.homeStyle]?.let { runCatching { HomeStyle.valueOf(it) }.getOrNull() } ?: HomeStyle.SPOTLIGHT }
         .distinctUntilChanged()
 
     override suspend fun setHomeStyle(style: HomeStyle) {

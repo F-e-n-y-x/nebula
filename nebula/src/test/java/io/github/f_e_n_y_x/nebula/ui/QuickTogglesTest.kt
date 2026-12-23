@@ -17,6 +17,8 @@ import io.github.f_e_n_y_x.nebula.ui.screens.QuickToggle.MIC
 import io.github.f_e_n_y_x.nebula.ui.screens.QuickToggle.STATS
 import io.github.f_e_n_y_x.nebula.ui.screens.QuickToggles
 import io.github.fenyx.nebula.engine.framegen.UpscalerMode
+import io.github.f_e_n_y_x.nebula.domain.EdgeInsets
+import io.github.f_e_n_y_x.nebula.domain.ScreenShape
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -40,6 +42,17 @@ class QuickTogglesTest {
         assertEquals(listOf(GYRO, CONTROLS), QuickToggles.parse("gyro, nope,controls,gyro"))
         val all = QuickToggle.entries.joinToString(",") { it.id }
         assertEquals(QuickToggle.entries.take(QuickToggles.MAX), QuickToggles.parse(all))
+    }
+
+    @Test
+    fun `camera and corner toggles show where the screen has them`() {
+        val plain = ScreenShape(1920, 1080)
+        val phone = ScreenShape(2340, 1080, EdgeInsets(90, 0, 0, 0), radius = 100)
+        val edge = listOf(QuickToggle.AVOID_CAMERA, QuickToggle.AVOID_CORNERS)
+        assertTrue(QuickToggles.DEFAULT.containsAll(edge))
+        assertEquals(QuickToggles.DEFAULT, QuickToggles.DEFAULT.filter { it.fits(phone) })
+        assertEquals(QuickToggles.DEFAULT - edge.toSet(), QuickToggles.DEFAULT.filter { it.fits(plain) })
+        assertEquals(listOf(QuickToggle.AVOID_CORNERS), edge.filter { it.fits(phone.copy(cutout = EdgeInsets.None)) })
     }
 
     @Test

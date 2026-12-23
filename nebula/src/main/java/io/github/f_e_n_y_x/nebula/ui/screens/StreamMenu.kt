@@ -113,6 +113,8 @@ fun StreamMenu(
     gameKey: String,
     zoomed: Boolean,
     actions: StreamMenuActions,
+    /** This screen, for the camera and corner toggles. */
+    screen: io.github.f_e_n_y_x.nebula.domain.ScreenShape,
     resolution: LiveResolutionUi? = null,
     /** Mic, clipboard, host commands and power ([StreamHostMenuSection]). */
     hostSection: (@Composable () -> Unit)? = null,
@@ -153,7 +155,7 @@ fun StreamMenu(
     }
     val tick by prefs.changes().collectAsState(initial = null)
     val (framegen, framegenQueued) = io.github.f_e_n_y_x.nebula.framegen.rememberFramegenPanelState(stats?.post, stats?.receivedFps, prefs)
-    val quickShown = remember(tick) { QuickToggles.read(prefs.prefs.all).isNotEmpty() }
+    val quickShown = remember(tick) { QuickToggles.read(prefs.prefs.all).any { it.fits(screen) } }
     // Opening the menu focuses the first quick toggle (the top of the panel, so nothing scrolls
     // away); with none shown, Resume.
     val firstQuick = remember { FocusRequester() }
@@ -208,6 +210,7 @@ fun StreamMenu(
                 setLayout = setLayout, onNextLayout = actions.onNextLayout,
                 abrOn = stats?.abr != null, onAbr = actions.onAbr,
                 textFields = supports("text_context"),
+                screen = screen,
             )
             }
             Column(Modifier.menuSection(MenuSection.STATS), verticalArrangement = Arrangement.spacedBy(s.dp(18))) {
@@ -218,6 +221,7 @@ fun StreamMenu(
                 Column(Modifier.menuSection(MenuSection.DISPLAY), verticalArrangement = Arrangement.spacedBy(s.dp(18))) {
                     ResolutionRow(it, onOpen = { picking = true })
                     RotateRow(it, onRotated = actions.onResume)
+                    EdgeToggles(screen, ui.edges, prefs)
                 }
             }
             Box(Modifier.menuSection(MenuSection.FRAMEGEN)) {

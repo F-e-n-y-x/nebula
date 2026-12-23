@@ -59,6 +59,8 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -154,27 +156,49 @@ private fun SpotlightHome(container: AppContainer, nav: Navigator, hostId: Strin
     val details: (Game) -> Unit = { g -> nav.push(Route.Details(hostId, g.id)) }
     when {
         !ui.loading && ui.games.isEmpty() -> EmptyLibrary(ui.host, nav)
-        portrait -> PortraitLibrary(ui, vm::focus, play, details, vm::toggleFavourite, a.nowPlaying)
-        else -> SpotlightLibrary(ui, vm::focus, play, details, vm::toggleFavourite, a.nowPlaying)
+        portrait -> PortraitLibrary(ui, vm::focus, play, details, vm::toggleFavourite, a.hosts, a.nowPlaying)
+        else -> SpotlightLibrary(ui, vm::focus, play, details, vm::toggleFavourite, a.hosts, a.nowPlaying)
     }
 }
 
+/** The PC's name, top right on every home. Says more only when the PC doesn't answer. Opens PCs. */
 @Composable
-internal fun HostChip(host: Host?) {
+internal fun HostChip(host: Host?, onClick: () -> Unit) {
     host ?: return
     Pill(
-        text = "${host.name} · ${host.status.label()}",
+        text = hostChipText(host),
+        modifier = Modifier.semantics { contentDescription = "${host.name}, ${host.status.label()}. Open PCs" }
+            .nebulaClickable(RoundedCornerShape(50), onClick),
         color = NebulaColors.text,
         background = Color(0xB30A0A0B),
         leading = { StatusDot(host.status) },
     )
 }
 
+internal fun hostChipText(host: Host): String = if (host.status.answers) host.name else "${host.name} · ${host.status.label()}"
+
+/** The focused game's art behind a home; fades to the next game's art when another is picked. */
+@Composable
+private fun HeroBackdrop(game: Game) {
+    val fade = tween<Float>(if (Nebula.reducedMotion) 0 else 450)
+    AnimatedContent(
+        targetState = game,
+        transitionSpec = { fadeIn(fade) togetherWith fadeOut(fade) },
+        contentKey = { it.id },
+        label = "hero",
+    ) { g ->
+        ArtImage(
+            url = g.art.hero ?: g.art.header ?: g.art.poster, seed = g.name, contentDescription = null,
+            modifier = Modifier.fillMaxSize(), alignment = HeroFocus,
+        )
+    }
+}
+
 /** Console-style home: the focused game fills the screen; a poster row at the bottom drives focus. */
 @Composable
 private fun SpotlightLibrary(
     ui: LibraryUi, onFocus: (Game) -> Unit, onPlay: (Game) -> Unit, onDetails: (Game) -> Unit, onToggleFavourite: (Game) -> Unit,
-    nowPlaying: @Composable (Modifier, Boolean) -> Unit,
+    onHosts: () -> Unit, nowPlaying: @Composable (Modifier, Boolean) -> Unit,
 ) {
     val s = Nebula.scale
     val t = Nebula.type
@@ -183,20 +207,9 @@ private fun SpotlightLibrary(
     val playRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { playRequester.requestFocus() } }
 
-    val reduced = Nebula.reducedMotion
     BoxWithConstraints(Modifier.fillMaxSize().background(NebulaColors.bg)) {
         val compactHeight = maxHeight < 480.dp
-        AnimatedContent(
-            targetState = focused,
-            transitionSpec = { if (reduced) fadeIn(tween(0)) togetherWith fadeOut(tween(0)) else fadeIn(tween(450)) togetherWith fadeOut(tween(450)) },
-            contentKey = { it.id },
-            label = "hero",
-        ) { g ->
-            ArtImage(
-                url = g.art.hero ?: g.art.header ?: g.art.poster, seed = g.name, contentDescription = null,
-                modifier = Modifier.fillMaxSize(), alignment = HeroFocus,
-            )
-        }
+        HeroBackdrop(focused)
         Box(Modifier.fillMaxSize().leftScrim())
         Box(Modifier.fillMaxSize().bottomScrim())
         Box(Modifier.fillMaxWidth().statusBarScrim())
@@ -212,7 +225,7 @@ private fun SpotlightLibrary(
                 // The card sits top-left, above the hero text; D-pad up from Play reaches it.
                 Box(Modifier.weight(1f)) { nowPlaying(Modifier.widthIn(max = s.dp(560)), compactHeight) }
                 Spacer(Modifier.width(s.dp(16)))
-                HostChip(ui.host)
+                HostChip(ui.host, onHosts)
             }
             Spacer(Modifier.weight(1f))
             Column(Modifier.widthIn(max = s.dp(560))) {
@@ -330,7 +343,7 @@ private fun PosterTile(
 @Composable
 private fun PortraitLibrary(
     ui: LibraryUi, onFocus: (Game) -> Unit, onPlay: (Game) -> Unit, onDetails: (Game) -> Unit, onToggleFavourite: (Game) -> Unit,
-    nowPlaying: @Composable (Modifier, Boolean) -> Unit,
+    onHosts: () -> Unit, nowPlaying: @Composable (Modifier, Boolean) -> Unit,
 ) {
     val s = Nebula.scale
     val t = Nebula.type
@@ -352,17 +365,14 @@ private fun PortraitLibrary(
             // Full-bleed: the hero ignores the grid's side padding (and the rail) and runs under the status bar.
             Box(Modifier.fillMaxWidth().bleed(start, side).height(heroHeight)) {
                 Box(Modifier.fillMaxSize()) {
-                    ArtImage(
-                        url = focused.art.hero ?: focused.art.header ?: focused.art.poster, seed = focused.name, contentDescription = null,
-                        modifier = Modifier.fillMaxSize(), alignment = HeroFocus,
-                    )
+                    HeroBackdrop(focused)
                     Box(Modifier.fillMaxSize().bottomScrim())
                     Box(Modifier.fillMaxWidth().statusBarScrim())
                 }
                 Column(Modifier.fillMaxWidth().statusBarsPadding().padding(top = s.dp(12), end = side)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Spacer(Modifier.weight(1f))
-                        HostChip(ui.host)
+                        HostChip(ui.host, onHosts)
                     }
                     Spacer(Modifier.height(s.dp(10)))
                     nowPlaying(Modifier.padding(start = start).fillMaxWidth(), false)

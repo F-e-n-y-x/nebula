@@ -206,7 +206,7 @@ fun NebulaApp(container: AppContainer, startOverride: String? = null, playLinks:
 
     val route = stack.last()
     val form = Nebula.form
-    val homeStyle by container.launcher.homeStyle.collectAsState(initial = HomeStyle.AUTO)
+    val homeStyle by container.launcher.homeStyle.collectAsState(initial = HomeStyle.SPOTLIGHT)
     val homeLayout = ResolveHomeLayout(homeStyle, form.isTv, form.isLandscape)
     val split = LibraryListDetailSceneStrategy.shouldSplit(form)
     // Library | Details side by side (tablet): the rail stays, with Library selected.

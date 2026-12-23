@@ -85,7 +85,7 @@ fun LibraryListPane(container: AppContainer, nav: Navigator, hostId: String, sel
             Column(Modifier.statusBarsPadding().padding(top = s.dp(20), bottom = s.dp(6))) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Library", style = t.title, color = NebulaColors.text, modifier = Modifier.weight(1f))
-                    HostChip(ui.host)
+                    HostChip(ui.host, home.hosts)
                 }
                 Spacer(Modifier.height(s.dp(4)))
                 Text("${ui.games.size} on ${ui.host?.name ?: "this PC"}", style = t.secondary, color = NebulaColors.textMuted)
