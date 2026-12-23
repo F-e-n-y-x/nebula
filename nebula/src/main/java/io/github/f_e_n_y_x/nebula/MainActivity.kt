@@ -52,6 +52,7 @@ class MainActivity : ComponentActivity() {
         val fresh = savedInstanceState == null && !relaunchedAfterCrash()
         if (fresh) handleResume(intent)
         val start = intent?.getStringExtra("start")
+        if (BuildConfig.DEBUG) io.github.f_e_n_y_x.nebula.ui.DebugStart.cornerRadius = intent?.getIntExtra("corners", 0) ?: 0
         takeDemoTextField(intent)
         io.github.f_e_n_y_x.nebula.controls.ui.LayoutInbox.offer(intent)
         if (fresh) takePlayLink(intent)

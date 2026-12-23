@@ -282,6 +282,9 @@ private fun pairedFirstLast(hosts: List<Host>, lastHostId: String?): List<String
 
 /** Debug QA hand-offs from [debugStart] to the screen it opens. */
 object DebugStart {
+    /** Debug QA (`--ei corners 100`): rounded corners of this radius, which an emulator doesn't have. */
+    @Volatile var cornerRadius: Int = 0
+
     /** `gamesettings:<game>`: the details page opens with Game settings showing. */
     @Volatile var openGameSettingsFor: String? = null
 

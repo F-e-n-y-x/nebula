@@ -7,6 +7,7 @@ import android.util.DisplayMetrics
 import android.view.Display
 import android.view.RoundedCorner
 import android.view.WindowManager
+import io.github.f_e_n_y_x.nebula.BuildConfig
 import io.github.f_e_n_y_x.nebula.domain.EdgeInsets
 import io.github.f_e_n_y_x.nebula.domain.ScreenEdges
 import io.github.f_e_n_y_x.nebula.domain.ScreenShape
@@ -52,7 +53,8 @@ fun screenShape(context: Context): ScreenShape {
     val display = (context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager)?.getDisplay(Display.DEFAULT_DISPLAY)
         ?: return ScreenShape(w, h)
     val cut = if (Build.VERSION.SDK_INT >= 29) display.cutout else null
-    val radius = if (Build.VERSION.SDK_INT >= 31) {
+    val fake = if (BuildConfig.DEBUG) io.github.f_e_n_y_x.nebula.ui.DebugStart.cornerRadius else 0
+    val radius = if (fake > 0) fake else if (Build.VERSION.SDK_INT >= 31) {
         listOf(RoundedCorner.POSITION_TOP_LEFT, RoundedCorner.POSITION_TOP_RIGHT, RoundedCorner.POSITION_BOTTOM_LEFT, RoundedCorner.POSITION_BOTTOM_RIGHT)
             .maxOf { display.getRoundedCorner(it)?.radius ?: 0 }
     } else 0
