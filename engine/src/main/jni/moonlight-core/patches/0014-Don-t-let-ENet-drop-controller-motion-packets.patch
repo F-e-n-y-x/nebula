@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Fenyx <ayushsoni2911@gmail.com>
+Date: Wed, 23 Dec 2026 19:38:51 +0530
+Subject: [PATCH] Don't let ENet drop controller motion packets
+
+Cause and fix reported in https://github.com/qiin2333/moonlight-vplus/issues/851
+---
+ src/ControlStream.c | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/src/ControlStream.c b/src/ControlStream.c
+index 3a5a9bc..5264e4c 100644
+--- a/src/ControlStream.c
++++ b/src/ControlStream.c
+@@ -2393,6 +2393,12 @@ int startControlStream(void) {
+         // Set the peer timeout to 10 seconds and limit backoff to 2x RTT
+         enet_peer_timeout(peer, 2, 10000, 10000);
+ #endif
++
++        // ENet drops unreliable packets on purpose while the round trip time is above its average.
++        // Controller motion is sent unreliably, so gyro aiming froze for moments on Wi-Fi. With no
++        // deceleration ENet never starts dropping.
++        enet_peer_throttle_configure(peer, ENET_PEER_PACKET_THROTTLE_INTERVAL,
++                                     ENET_PEER_PACKET_THROTTLE_ACCELERATION, 0);
+     }
+     else {
+         // NB: Do NOT use ControlPortNumber here. 47995 is correct for these old versions.
+-- 
+2.47.3
+
