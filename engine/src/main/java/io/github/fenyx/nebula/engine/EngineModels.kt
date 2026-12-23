@@ -139,6 +139,9 @@ data class RunningApp(
     val tracked: Boolean = true,
 )
 
+/** A host the user removed that answers on this network. */
+data class RemovedHost(val id: String, val name: String)
+
 /** A saved or discovered streaming host. */
 data class Host(
     /** Stable host identity (the host's GameStream UUID). */

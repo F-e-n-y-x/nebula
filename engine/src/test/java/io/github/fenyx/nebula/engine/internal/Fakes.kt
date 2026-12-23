@@ -31,7 +31,8 @@ class FakeBackend : HostBackend {
             it.activeAddress = details.manualAddress ?: details.localAddress ?: details.activeAddress
             it.macAddress = "aa:bb:cc:dd:ee:ff"
             it.runningGameId = runningGameId
-            it.pairState = if (pairedOnHost) PairingManager.PairState.PAIRED else PairingManager.PairState.NOT_PAIRED
+            // Like a real host: without the pinned certificate the poll is plain HTTP, which never says paired.
+            it.pairState = if (pairedOnHost && details.serverCert != null) PairingManager.PairState.PAIRED else PairingManager.PairState.NOT_PAIRED
         }
     }
 
@@ -139,6 +140,11 @@ class FakeStore : HostStore {
     override fun pairName(uuid: String) = pairNames[uuid].orEmpty()
     override fun savePairName(uuid: String, pairName: String) {
         pairNames[uuid] = pairName
+    }
+    val removedHosts = mutableSetOf<String>()
+    override fun removed() = removedHosts.toSet()
+    override fun setRemoved(uuid: String, removed: Boolean) {
+        if (removed) removedHosts.add(uuid) else removedHosts.remove(uuid)
     }
     val appLists = mutableMapOf<String, String>()
     override fun appList(uuid: String) = appLists[uuid]

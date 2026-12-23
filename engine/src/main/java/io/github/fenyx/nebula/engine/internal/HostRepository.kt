@@ -14,6 +14,7 @@ import io.github.fenyx.nebula.engine.HostRefusedException
 import io.github.fenyx.nebula.engine.NovaCapabilities
 import io.github.fenyx.nebula.engine.PairingFailure
 import io.github.fenyx.nebula.engine.PairingState
+import io.github.fenyx.nebula.engine.RemovedHost
 import io.github.fenyx.nebula.engine.RunningApp
 import io.github.fenyx.nebula.engine.NovaFeature
 import io.github.fenyx.nebula.engine.HostState
@@ -82,6 +83,9 @@ class HostRepository(
     val hosts: Flow<List<Host>> = _hosts.filterNotNull()
     /** The hosts now (empty before [load]). */
     val hostList: List<Host> get() = _hosts.value.orEmpty()
+    /** Removed hosts that answer on this network, with the addresses to add them back by. */
+    private val removedCandidates = MutableStateFlow<Map<String, Pair<RemovedHost, ComputerDetails>>>(emptyMap())
+    val removedNearby: Flow<List<RemovedHost>> = removedCandidates.map { m -> m.values.map { it.first }.sortedBy { it.name.lowercase() } }
     @Volatile private var loaded = false
     /** Last good app list per host, also saved in [store] for the next launch. */
     private val lastApps = ConcurrentHashMap<String, List<HostApp>>()
@@ -161,15 +165,23 @@ class HostRepository(
     suspend fun addManually(address: String): Host = withContext(io) {
         val tuple = parseHostAddress(address) ?: throw IllegalArgumentException("Not a host address: $address")
         val candidate = ComputerDetails().apply { manualAddress = tuple }
-        addOrMerge(candidate) ?: throw IOException("No GameStream host answered at $address")
+        addOrMerge(candidate, byUser = true) ?: throw IOException("No GameStream host answered at $address")
     }
 
-    /** Adds a host found by mDNS. Returns null when it didn't answer a poll. */
-    suspend fun addDiscovered(candidate: ComputerDetails): Host? = withContext(io) { addOrMerge(candidate) }
+    /** Adds a host found by mDNS. Returns null when it didn't answer a poll or the user removed it. */
+    suspend fun addDiscovered(candidate: ComputerDetails): Host? = withContext(io) { addOrMerge(candidate, byUser = false) }
 
-    private suspend fun addOrMerge(candidate: ComputerDetails): Host? {
+    private suspend fun addOrMerge(candidate: ComputerDetails, byUser: Boolean): Host? {
         val fresh = backend.poll(candidate) ?: return null
         val uuid = fresh.uuid ?: return null
+        if (uuid in store.removed()) {
+            if (!byUser) {
+                rememberRemoved(uuid, fresh.name, candidate)
+                return null
+            }
+            store.setRemoved(uuid, false)
+            removedCandidates.update { it - uuid }
+        }
         val details = known.getOrPut(uuid) { candidate }
         synchronized(details) {
             val cert = details.serverCert
@@ -299,10 +311,23 @@ class HostRepository(
         publish()
     }
 
-    /** Removes a host from the saved list entirely. */
+    /**
+     * Removes a host, reachable or not, with its pairing. Discovery won't bring it back; adding its
+     * address or [restoreRemoved] does.
+     */
     suspend fun forget(hostId: String) = withContext(io) {
+        // First, so a discovery answer arriving now can't add it again.
+        store.setRemoved(hostId, true)
         val details = known.remove(hostId) ?: return@withContext
         store.delete(details)
+        val (online, candidate) = synchronized(details) {
+            (details.state == ComputerDetails.State.ONLINE) to ComputerDetails().apply {
+                localAddress = details.localAddress
+                ipv6Address = details.ipv6Address
+                manualAddress = details.manualAddress
+            }
+        }
+        if (online) rememberRemoved(hostId, details.name, candidate)
         dropApps(hostId)
         nova.remove(hostId)
         novaApps.remove(hostId)
@@ -310,6 +335,20 @@ class HostRepository(
         art?.clearHost(hostId)
         publish()
     }
+
+    /** Adds the hosts in [removedNearby] back, not paired. One that stopped answering stays removed. */
+    suspend fun restoreRemoved() = withContext(io) {
+        removedCandidates.value.values.forEach { (_, candidate) ->
+            try {
+                addOrMerge(candidate, byUser = true)
+            } catch (e: IOException) {
+                LimeLog.warning("Couldn't add a removed host back: ${e.message}")
+            }
+        }
+    }
+
+    private fun rememberRemoved(hostId: String, name: String?, candidate: ComputerDetails) =
+        removedCandidates.update { it + (hostId to (RemovedHost(hostId, name.orEmpty().ifBlank { "PC" }) to candidate)) }
 
     fun pair(hostId: String, pin: String? = null): Flow<PairingState> = flow {
         val details = known[hostId]

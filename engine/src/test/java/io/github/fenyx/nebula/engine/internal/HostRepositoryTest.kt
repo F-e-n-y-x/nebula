@@ -163,6 +163,53 @@ class HostRepositoryTest {
         assertTrue(store.saved.isEmpty())
     }
 
+    private fun discovered() = ComputerDetails().apply { localAddress = ComputerDetails.AddressTuple("192.168.1.5", 47989) }
+
+    @Test fun `discovery does not bring a removed host back, even after a restart`() = runTest {
+        val repo = repo()
+        repo.forget(repo.addManually("192.168.1.5").id)
+
+        assertNull(repo.addDiscovered(discovered()))
+        assertTrue(repo.hostList.isEmpty())
+
+        val restarted = repo()
+        assertTrue(restarted.removedNearby.first().isEmpty())
+        assertNull(restarted.addDiscovered(discovered()))
+        assertTrue(restarted.hostList.isEmpty())
+        assertEquals(listOf("host-1"), restarted.removedNearby.first().map { it.id })
+    }
+
+    @Test fun `an offline host can be removed`() = runTest {
+        val repo = repo()
+        val id = repo.addManually("192.168.1.5").id
+        backend.online = false
+        repo.refresh(id)
+
+        repo.forget(id)
+
+        assertTrue(repo.hostList.isEmpty())
+        assertTrue(repo.removedNearby.first().isEmpty())
+    }
+
+    @Test fun `a removed host comes back unpaired by its address or by restoring it`() = runTest {
+        val repo = repo()
+        val id = repo.addPaired()
+
+        repo.forget(id)
+        assertEquals(id, repo.addManually("192.168.1.5").id)
+        assertTrue(repo.removedNearby.first().isEmpty())
+
+        repo.forget(id)
+        backend.online = false
+        repo.restoreRemoved()
+        assertTrue(repo.hostList.isEmpty())
+        backend.online = true
+        repo.restoreRemoved()
+        assertFalse(repo.hostList.single().paired)
+        assertTrue(repo.removedNearby.first().isEmpty())
+        assertTrue(store.removedHosts.isEmpty())
+    }
+
     @Test fun `wake needs a mac address`() = runTest {
         val repo = repo()
         val id = repo.addManually("192.168.1.5").id

@@ -112,12 +112,25 @@ class DemoHost(private val context: Context) {
         ),
     )
 
+    private val removed = MutableStateFlow(emptyList<Host>())
+
     /** Debug QA only: every demo PC starts unpaired, like a fresh install (`--es start firstrun`). */
     fun forgetPairings() = hosts.update { list -> list.map { it.copy(paired = false) } }
 
     val hostRepository = object : HostRepository {
         override fun observeHosts(): Flow<List<Host>> = hosts
         override suspend fun discover() { delay(900) }
+        override suspend fun remove(hostId: String): Result<Unit> {
+            hosts.value.firstOrNull { it.id == hostId }?.let { h -> removed.update { it + h.copy(paired = false) } }
+            hosts.update { list -> list.filterNot { it.id == hostId } }
+            return Result.success(Unit)
+        }
+        override fun observeRemoved(): Flow<List<String>> = removed.map { l -> l.filter { it.status != HostStatus.OFFLINE }.map { it.name } }
+        override suspend fun restoreRemoved() {
+            val back = removed.value.filter { it.status != HostStatus.OFFLINE }
+            removed.update { it - back.toSet() }
+            hosts.update { it + back }
+        }
         override suspend fun addManual(address: String): Result<Host> {
             val h = Host("manual-$address", address, address, HostStatus.UNKNOWN, paired = false, isNova = false)
             hosts.update { it + h }

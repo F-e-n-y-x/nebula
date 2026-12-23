@@ -140,6 +140,12 @@ class EngineHostRepository(private val engine: NebulaEngine, private val display
         else -> Result.failure(IllegalStateException("Couldn't send the wake-up signal. Check that this device is connected to the PC's network."))
     }
 
+    override suspend fun remove(hostId: String): Result<Unit> = runCatching { engine.forget(hostId) }
+
+    override fun observeRemoved(): Flow<List<String>> = engine.removedNearby.map { l -> l.map { it.name } }
+
+    override suspend fun restoreRemoved() = engine.restoreRemoved()
+
     override suspend fun refresh(hostId: String): Host? = runCatching { engine.refresh(hostId)?.toDomain() }.getOrNull()
 
     override suspend fun sendReport(hostId: String, json: String): Boolean = engine.sendReport(hostId, json)

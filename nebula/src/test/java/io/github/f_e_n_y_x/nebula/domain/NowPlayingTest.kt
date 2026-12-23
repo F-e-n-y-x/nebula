@@ -182,6 +182,9 @@ class StopGameTest {
         override suspend fun discover() = Unit
         override suspend fun addManual(address: String): Result<Host> = Result.failure(UnsupportedOperationException())
         override fun pair(hostId: String): Flow<PairingState> = emptyFlow()
+        override suspend fun remove(hostId: String): Result<Unit> = Result.success(Unit)
+        override fun observeRemoved(): Flow<List<String>> = flowOf(emptyList())
+        override suspend fun restoreRemoved() = Unit
         override suspend fun wake(hostId: String): Result<Unit> = Result.success(Unit)
         override suspend fun quitApp(hostId: String): Result<Unit> { quits++; return quit }
         override suspend fun running(hostId: String): Result<RunningGame?> = running

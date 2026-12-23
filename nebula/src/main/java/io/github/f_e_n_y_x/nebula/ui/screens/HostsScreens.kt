@@ -39,6 +39,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.WifiFind
@@ -87,6 +88,7 @@ import io.github.fenyx.nebula.engine.PairingName
 import io.github.f_e_n_y_x.nebula.ui.Route
 import io.github.f_e_n_y_x.nebula.ui.components.ButtonStyle
 import io.github.f_e_n_y_x.nebula.ui.components.NebulaButton
+import io.github.f_e_n_y_x.nebula.ui.components.NebulaConfirmDialog
 import androidx.compose.material.icons.outlined.NetworkCheck
 import io.github.f_e_n_y_x.nebula.ui.components.NebulaIconButton
 import io.github.f_e_n_y_x.nebula.ui.components.NebulaStar
@@ -141,6 +143,7 @@ fun HostsScreen(container: AppContainer, nav: Navigator) {
     val s = Nebula.scale
     val t = Nebula.type
     val form = Nebula.form
+    val removed by vm.removed.collectAsStateWithLifecycle()
     var adding by remember { mutableStateOf(false) }
     test?.let { (hostId, state) ->
         ConnectionTestDialog(
@@ -191,18 +194,20 @@ fun HostsScreen(container: AppContainer, nav: Navigator) {
             val actions = viewModel(key = "host-actions-card-${h.id}") { HostActionsViewModel(container, h.id, null) }
             val wake by actions.wake.collectAsStateWithLifecycle()
             val busy by actions.busy.collectAsStateWithLifecycle()
+            val checking by actions.checking.collectAsStateWithLifecycle()
             HostActionToasts(actions)
             var menuFor by remember { mutableStateOf<String?>(null) }
             HostCard(h,
                 modifier = if (h.id == hosts.first().id) Modifier.initialFocus() else Modifier,
                 wake = wake,
                 sleeping = busy == HostActionsViewModel.SLEEP,
+                checking = checking,
                 onMenu = { if (it == "test") vm.testConnection(h.id) else menuFor = it },
                 onPrimary = {
                     when {
                         wake?.finished == false -> actions.cancelWake()
-                        HostGating.showWake(h) -> actions.wakeOnly()
-                        h.status == HostStatus.OFFLINE && h.paired -> vm.wake(h.id)
+                        HostGating.needsWake(h) -> actions.wakeOnly()
+                        h.status == HostStatus.OFFLINE && h.paired -> actions.retry()
                         !h.paired -> nav.push(Route.Pair(h.id))
                         else -> { vm.select(h.id); nav.top(Route.Library(h.id)) }
                     }
@@ -211,25 +216,39 @@ fun HostsScreen(container: AppContainer, nav: Navigator) {
             when (menuFor) {
                 "sleep" -> SleepConfirmDialog(h.name, streaming = false, onConfirm = { menuFor = null; actions.sleep() }, onDismiss = { menuFor = null })
                 "commands" -> HostCommandsDialog(h.name, null, actions, onDismiss = { menuFor = null })
+                "remove" -> NebulaConfirmDialog(
+                    title = "Remove ${h.name}?",
+                    text = if (h.paired) "It leaves this device's list, and you'd have to pair again to use it. Nothing on the PC is deleted." else "It leaves this device's list. You can add it again any time.",
+                    confirm = "Remove",
+                    onConfirm = { menuFor = null; actions.cancelWake(); vm.remove(h.id) },
+                    onDismiss = { menuFor = null },
+                )
             }
         }
         item(span = { GridItemSpan(maxLineSpan) }) {
             if (adding) {
                 AddHostField(onAdd = { vm.addManual(it); adding = false }, onCancel = { adding = false })
             } else {
-                NebulaButton("Add a PC by address", onClick = { adding = true }, icon = Icons.Outlined.Add, style = ButtonStyle.Secondary,
-                    modifier = if (hosts.isEmpty()) Modifier.initialFocus(searching) else Modifier)
+                Column(verticalArrangement = Arrangement.spacedBy(s.dp(8))) {
+                    NebulaButton("Add a PC by address", onClick = { adding = true }, icon = Icons.Outlined.Add, style = ButtonStyle.Secondary,
+                        modifier = if (hosts.isEmpty()) Modifier.initialFocus(searching) else Modifier)
+                    if (removed.isNotEmpty()) {
+                        NebulaButton(removed.singleOrNull()?.let { "Show $it again" } ?: "Show ${removed.size} removed PCs", onClick = { vm.restoreRemoved() }, style = ButtonStyle.Ghost)
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun HostCard(host: Host, wake: WakeState?, sleeping: Boolean, onMenu: (String) -> Unit, onPrimary: () -> Unit, modifier: Modifier = Modifier) {
+private fun HostCard(host: Host, wake: WakeState?, sleeping: Boolean, checking: Boolean, onMenu: (String) -> Unit, onPrimary: () -> Unit, modifier: Modifier = Modifier) {
     val s = Nebula.scale
     val t = Nebula.type
     val shape = RoundedCornerShape(s.dp(16))
-    val wakeable = host.status == HostStatus.OFFLINE && host.paired
+    val wakeable = HostGating.needsWake(host)
+    val recheck = host.status == HostStatus.OFFLINE && host.paired && !wakeable
+    var menuOpen by remember { mutableStateOf(false) }
     val action = when {
         wake is WakeState.Waiting -> "Waking… ${wake.elapsedS} s · tap to stop"
         wake == WakeState.Sending -> "Sending wake-up signal…"
@@ -237,16 +256,15 @@ private fun HostCard(host: Host, wake: WakeState?, sleeping: Boolean, onMenu: (S
         wake is WakeState.Failed -> wake.reason
         sleeping -> "Going to sleep…"
         wakeable -> "Wake PC"
+        recheck -> if (checking) "Checking…" else "Check again"
         !host.paired -> "Pair"
         else -> "Open library"
     }
     val sleepGate = HostGating.sleepGate(host)
-    val canTest = host.paired && host.status != HostStatus.OFFLINE
-    val hasMenu = canTest || sleepGate != Gate.UNSUPPORTED || host.features.commands != Gate.UNSUPPORTED
     Column(
         modifier
             .fillMaxWidth()
-            .nebulaClickable(shape, onPrimary, focusScale = 1.02f)
+            .nebulaClickable(shape, onPrimary, focusScale = 1.02f, onLongClick = { menuOpen = true })
             .background(NebulaColors.surface, shape)
             .border(1.dp, NebulaColors.border, shape)
             .padding(s.dp(20)),
@@ -271,7 +289,7 @@ private fun HostCard(host: Host, wake: WakeState?, sleeping: Boolean, onMenu: (S
                 Pill(kind, color = if (host.isNova) NebulaColors.accentText else NebulaColors.textSecondary,
                     background = if (host.isNova) NebulaColors.accentTint else NebulaColors.raised)
             }
-            if (hasMenu) HostMenu(host, sleepGate, onMenu)
+            HostMenu(host, sleepGate, menuOpen, { menuOpen = it }, onMenu)
         }
         Spacer(Modifier.height(s.dp(16)))
         Text(listOfNotNull(host.gpu, host.address).joinToString("  ·  "), style = t.mono, color = NebulaColors.textMuted)
@@ -284,7 +302,7 @@ private fun HostCard(host: Host, wake: WakeState?, sleeping: Boolean, onMenu: (S
             Text(action, style = t.bodyStrong, color = if (host.paired && host.status != HostStatus.OFFLINE) NebulaColors.accentText else NebulaColors.text)
             Spacer(Modifier.width(s.dp(6)))
             if (wake == null) {
-                Icon(if (wakeable) Icons.Outlined.Bolt else Icons.AutoMirrored.Rounded.ArrowForward, null,
+                Icon(if (wakeable) Icons.Outlined.Bolt else if (recheck) Icons.Outlined.Refresh else Icons.AutoMirrored.Rounded.ArrowForward, null,
                     tint = NebulaColors.accentText, modifier = Modifier.size(s.dp(16)))
             }
         }
@@ -295,13 +313,12 @@ private fun HostCard(host: Host, wake: WakeState?, sleeping: Boolean, onMenu: (S
     }
 }
 
-/** The host card's "⋮" menu: Test connection, Sleep PC and host commands, when the host offers them. */
+/** The host card's "⋮" menu: Test connection, Sleep PC and host commands when the host offers them; Remove PC always. */
 @Composable
-private fun HostMenu(host: Host, sleepGate: Gate, onPick: (String) -> Unit) {
-    var open by remember { mutableStateOf(false) }
+private fun HostMenu(host: Host, sleepGate: Gate, open: Boolean, onOpen: (Boolean) -> Unit, onPick: (String) -> Unit) {
     Box {
-        NebulaIconButton(Icons.Rounded.MoreVert, "More for ${host.name}", { open = true })
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = NebulaColors.raised) {
+        NebulaIconButton(Icons.Rounded.MoreVert, "More for ${host.name}", { onOpen(true) })
+        DropdownMenu(expanded = open, onDismissRequest = { onOpen(false) }, containerColor = NebulaColors.raised) {
             if (host.paired && host.status != HostStatus.OFFLINE) {
                 DropdownMenuItem(
                     text = {
@@ -311,7 +328,7 @@ private fun HostMenu(host: Host, sleepGate: Gate, onPick: (String) -> Unit) {
                         }
                     },
                     leadingIcon = { Icon(Icons.Outlined.NetworkCheck, null, tint = NebulaColors.textSecondary) },
-                    onClick = { open = false; onPick("test") },
+                    onClick = { onOpen(false); onPick("test") },
                 )
             }
             if (sleepGate != Gate.UNSUPPORTED) {
@@ -325,16 +342,21 @@ private fun HostMenu(host: Host, sleepGate: Gate, onPick: (String) -> Unit) {
                     },
                     leadingIcon = { Icon(Icons.Outlined.Bedtime, null, tint = NebulaColors.textSecondary) },
                     enabled = allowed,
-                    onClick = { open = false; onPick("sleep") },
+                    onClick = { onOpen(false); onPick("sleep") },
                 )
             }
             if (host.features.commands != Gate.UNSUPPORTED && host.status != HostStatus.OFFLINE) {
                 DropdownMenuItem(
                     text = { Text("Host commands…", style = Nebula.type.body, color = NebulaColors.text) },
                     leadingIcon = { Icon(Icons.Outlined.Terminal, null, tint = NebulaColors.textSecondary) },
-                    onClick = { open = false; onPick("commands") },
+                    onClick = { onOpen(false); onPick("commands") },
                 )
             }
+            DropdownMenuItem(
+                text = { Text("Remove PC", style = Nebula.type.body, color = NebulaColors.danger) },
+                leadingIcon = { Icon(Icons.Outlined.DeleteOutline, null, tint = NebulaColors.danger) },
+                onClick = { onOpen(false); onPick("remove") },
+            )
         }
     }
 }

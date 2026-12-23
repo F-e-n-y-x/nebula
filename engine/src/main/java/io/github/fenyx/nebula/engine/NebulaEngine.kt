@@ -165,8 +165,14 @@ class NebulaEngine private constructor(context: Context) {
 
     suspend fun unpair(hostId: String) = repository.unpair(hostId)
 
-    /** Removes a host from the saved list. */
+    /** Removes a host and its pairing from this device; discovery won't add it again by itself. */
     suspend fun forget(hostId: String) = repository.forget(hostId)
+
+    /** Removed hosts that answer on this network. */
+    val removedNearby: Flow<List<RemovedHost>> = repository.removedNearby
+
+    /** Adds the [removedNearby] hosts back; they need pairing again. */
+    suspend fun restoreRemoved() = repository.restoreRemoved()
 
     /**
      * Pairs with a host. Emits [PairingState.GeneratingPin] with the PIN to show (or [pin] if you

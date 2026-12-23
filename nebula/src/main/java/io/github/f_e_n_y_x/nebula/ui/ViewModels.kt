@@ -62,18 +62,26 @@ class HostsViewModel(private val c: AppContainer) : ViewModel() {
         if (_searching.value) return
         viewModelScope.launch {
             _searching.value = true
+            _message.value = null
             runCatching { c.hosts.discover() }
             _searching.value = false
         }
     }
 
     fun addManual(address: String) = viewModelScope.launch {
+        _message.value = null
         c.hosts.addManual(address).onFailure { _message.value = it.message }
     }
 
-    fun wake(hostId: String) = viewModelScope.launch {
-        c.hosts.wake(hostId).onFailure { _message.value = it.message }
+    /** Names of removed PCs that are on this network, to offer them again. */
+    val removed: StateFlow<List<String>> = c.hosts.observeRemoved().stateIn(this, emptyList())
+
+    fun remove(hostId: String) = viewModelScope.launch {
+        _message.value = null
+        c.hosts.remove(hostId).onFailure { _message.value = "Couldn't remove this PC. Try again." }
     }
+
+    fun restoreRemoved() = viewModelScope.launch { c.hosts.restoreRemoved() }
 
     fun select(hostId: String) = viewModelScope.launch { c.prefs.setLastHost(hostId) }
     fun clearMessage() { _message.value = null }

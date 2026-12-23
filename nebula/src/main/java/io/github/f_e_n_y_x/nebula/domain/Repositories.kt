@@ -27,6 +27,12 @@ interface HostRepository {
     /** Sets the device part of the pairing name; blank goes back to the automatic name. */
     fun setPairingDeviceName(name: String) {}
     suspend fun wake(hostId: String): Result<Unit>
+    /** Removes a PC, online or not, with its pairing. It stays away until the user adds it again. */
+    suspend fun remove(hostId: String): Result<Unit>
+    /** Names of removed PCs that answer on this network. */
+    fun observeRemoved(): Flow<List<String>>
+    /** Adds the PCs in [observeRemoved] back, not paired. */
+    suspend fun restoreRemoved()
     /** Polls one host now; null when unknown. */
     suspend fun refresh(hostId: String): Host? = null
     /** Suspends the PC (Nova `/pcsleep`). Failure messages are ready to show. */
