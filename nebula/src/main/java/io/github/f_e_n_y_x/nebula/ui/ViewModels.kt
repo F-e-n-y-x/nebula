@@ -425,9 +425,9 @@ class StreamViewModel(private val c: AppContainer, val hostId: String, val gameI
 
     /**
      * Reconnects at [target] in place (same game, same Virtual / Mirror mode). [rememberForGame]
-     * saves it for this game once it works; turning it off forgets a saved one.
+     * saves it for this game once it works; turning it off forgets a saved one, null leaves that alone.
      */
-    fun changeResolution(target: VideoMode, rememberForGame: Boolean) {
+    fun changeResolution(target: VideoMode, rememberForGame: Boolean?) {
         val sw = switcher ?: return
         if (_state.value !is StreamState.Live || sw.state.value.busy) return
         viewModelScope.launch {
@@ -454,6 +454,26 @@ class StreamViewModel(private val c: AppContainer, val hostId: String, val gameI
                 }
                 SwitchOutcome.Busy -> Unit
             }
+        }
+    }
+
+    private var edgeJob: kotlinx.coroutines.Job? = null
+
+    /**
+     * The camera or corner setting changed mid-stream: a virtual display streaming at this screen's
+     * size gets the size that fits now. The PC's own desktop and a size the user picked stay.
+     */
+    fun fitToEdges() {
+        if (mode != DisplayMode.VIRTUAL) return
+        edgeJob?.cancel()
+        edgeJob = viewModelScope.launch {
+            kotlinx.coroutines.delay(EDGE_SETTLE_MS) // both toggles in a row: one switch
+            val sw = switcher ?: return@launch
+            sw.state.first { !it.busy }
+            _state.first { it is StreamState.Live }
+            val now = sw.mode ?: return@launch
+            val size = c.adaptToScreen(now.resolution)
+            if (size != now.resolution) changeResolution(now.copy(width = size.width, height = size.height), rememberForGame = null)
         }
     }
 
@@ -558,8 +578,9 @@ class StreamViewModel(private val c: AppContainer, val hostId: String, val gameI
         }
     }
 
-    private suspend fun rememberChoice(target: VideoMode, remember: Boolean) {
+    private suspend fun rememberChoice(target: VideoMode, remember: Boolean?) {
         when {
+            remember == null -> Unit
             remember -> {
                 c.prefs.setVideoMode(hostId, gameId, target)
                 // A Game settings size or frame rate would hide the choice: it takes the new values.
@@ -633,6 +654,9 @@ class StreamViewModel(private val c: AppContainer, val hostId: String, val gameI
     }
 
     companion object {
+        /** Wait after a camera or corner toggle, for a second one. */
+        private const val EDGE_SETTLE_MS = 700L
+
         private const val TAG = "Nebula"
         /** How long Play waits for a PC without a saved game list to send one. */
         private const val GAME_LOOKUP_TIMEOUT_MS = 15_000L
