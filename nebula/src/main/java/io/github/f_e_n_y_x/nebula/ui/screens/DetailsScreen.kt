@@ -29,8 +29,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.DesktopWindows
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -113,12 +113,25 @@ fun DetailsScreen(container: AppContainer, nav: Navigator, hostId: String, gameI
     val refresh = { vm.refresh(onArtCleared = { SingletonImageLoader.get(ctx).memoryCache?.clear() }) }
     val showAbout = ui.details != null && ui.options.showDetails
     val asleep = host?.takeIf { HostGating.needsWake(it) }?.name
-    // This game running on the PC: Resume / Quit above the play choices.
+    // This game running on the PC turns Play into Resume (with Quit); one place to start it.
     val games = remember(vm) { vm.ui.map { listOfNotNull(it.game) } }
-    val nowPlaying: @Composable () -> Unit = {
-        NowPlayingSection(
-            container, hostId, games, onlyGameId = gameId, modifier = Modifier.padding(bottom = s.dp(16)),
-            onResume = { _, m -> hostVm.playWhenAwake { nav.push(Route.Stream(hostId, gameId, m)) } },
+    val npVm = viewModel(key = "now-playing-$hostId") { io.github.f_e_n_y_x.nebula.ui.NowPlayingViewModel(container, hostId, games) }
+    val npView by npVm.view.collectAsStateWithLifecycle()
+    val quitting by npVm.quitting.collectAsStateWithLifecycle()
+    LaunchedEffect(npVm) { npVm.messages.collect { android.widget.Toast.makeText(ctx, it, android.widget.Toast.LENGTH_LONG).show() } }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { npVm.refreshNow() }
+    var confirmQuit by remember { mutableStateOf(false) }
+    val running = (npView as? io.github.f_e_n_y_x.nebula.domain.NowPlayingView.Live)?.np?.takeIf { it.gameId == gameId }
+    val runningUi = running?.let { np ->
+        RunningUi(np, quitting, onResume = { play(np.display ?: ui.mode) }, onQuit = { confirmQuit = true })
+    }
+    if (confirmQuit && running != null) {
+        io.github.f_e_n_y_x.nebula.ui.components.NebulaConfirmDialog(
+            title = "Quit ${running.gameName}?",
+            text = "The game closes on ${running.hostName}. Unsaved progress may be lost.",
+            confirm = "Quit game",
+            onConfirm = { confirmQuit = false; npVm.quit() },
+            onDismiss = { confirmQuit = false },
         )
     }
 
@@ -153,7 +166,7 @@ fun DetailsScreen(container: AppContainer, nav: Navigator, hostId: String, gameI
                         Stats(ui)
                     }
                     Spacer(Modifier.height(s.dp(12)))
-                    PlayChoices(ui, play, showNote = false, asleepHost = asleep, onCommands = openCommands, onGameSettings = openGameSettings, nowPlaying = nowPlaying)
+                    PlayChoices(ui, play, runningUi, asleepHost = asleep, onGameSettings = openGameSettings)
                 } else Column(Modifier.weight(1.2f).verticalScroll(rememberScrollState())) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(s.dp(8))) {
                         if (LocalBackButtonVisibility.current) NebulaIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", { nav.back() })
@@ -163,7 +176,7 @@ fun DetailsScreen(container: AppContainer, nav: Navigator, hostId: String, gameI
                     Spacer(Modifier.height(s.dp(20)))
                     Header(ui)
                     Spacer(Modifier.height(s.dp(22)))
-                    PlayChoices(ui, play, asleepHost = asleep, onCommands = openCommands, onGameSettings = openGameSettings, nowPlaying = nowPlaying)
+                    PlayChoices(ui, play, runningUi, asleepHost = asleep, onGameSettings = openGameSettings)
                     Spacer(Modifier.height(s.dp(24)))
                     Stats(ui)
                 }
@@ -200,7 +213,7 @@ fun DetailsScreen(container: AppContainer, nav: Navigator, hostId: String, gameI
                 }
                 Column(Modifier.padding(horizontal = s.dp(20)).navigationBarsPadding()) {
                     Spacer(Modifier.height(s.dp(18)))
-                    PlayChoices(ui, play, asleepHost = asleep, onCommands = openCommands, onGameSettings = openGameSettings, nowPlaying = nowPlaying)
+                    PlayChoices(ui, play, runningUi, asleepHost = asleep, onGameSettings = openGameSettings)
                     Spacer(Modifier.height(s.dp(22)))
                     Stats(ui)
                     if (showAbout) {
@@ -242,74 +255,74 @@ private fun Header(ui: DetailsUi) {
     }
 }
 
+/** This game is running on the PC: Play becomes Resume, with Quit. */
+private class RunningUi(val np: io.github.f_e_n_y_x.nebula.domain.NowPlaying, val quitting: Boolean, val onResume: () -> Unit, val onQuit: () -> Unit)
+
+/**
+ * One big Play (Resume while the game runs on the PC), with the screen it plays on as a small
+ * choice under it, starting at this game's own setting.
+ */
 @Composable
 private fun PlayChoices(
-    ui: DetailsUi, onPlay: (DisplayMode) -> Unit, showNote: Boolean = true, asleepHost: String? = null, onCommands: (() -> Unit)? = null,
-    onGameSettings: (() -> Unit)? = null, nowPlaying: @Composable () -> Unit = {},
+    ui: DetailsUi, onPlay: (DisplayMode) -> Unit, running: RunningUi?, asleepHost: String? = null, onGameSettings: (() -> Unit)? = null,
 ) {
     val s = Nebula.scale
     val ctx = LocalContext.current
     val primary = remember { FocusRequester() }
     LaunchedEffect(ui.game?.id) { runCatching { primary.requestFocus() } }
-    val modes = if (ui.mode == DisplayMode.VIRTUAL) listOf(DisplayMode.VIRTUAL, DisplayMode.MIRROR) else listOf(DisplayMode.MIRROR, DisplayMode.VIRTUAL)
-    val compact = Nebula.form.isCompact && !Nebula.form.isLandscape
-    nowPlaying()
-    SectionTitle("Play on")
-    val content: @Composable (DisplayMode, Modifier) -> Unit = { m, mod ->
+    var choice by remember(ui.mode) { mutableStateOf(ui.mode) }
+    if (running != null) {
+        val now = System.currentTimeMillis() / 1000
         PlayCard(
-            highlighted = m == ui.mode,
-            title = if (m == DisplayMode.VIRTUAL) "Virtual display" else "Desktop (Mirror)",
-            subtitle = if (m == DisplayMode.VIRTUAL) modeLabel(ctx, m, ui.settings).removePrefix("Virtual display · ") else "The PC's own screen",
-            icon = if (m == DisplayMode.VIRTUAL) Icons.Rounded.PhoneAndroid else Icons.Outlined.DesktopWindows,
-            onClick = { onPlay(m) },
-            modifier = if (m == ui.mode) mod.focusRequester(primary) else mod,
+            title = "Resume", subtitle = io.github.f_e_n_y_x.nebula.domain.Elapsed.cardLine(running.np, now), icon = Icons.Rounded.PlayArrow,
+            onClick = running.onResume, modifier = Modifier.fillMaxWidth().focusRequester(primary),
         )
-    }
-    // Stacked on phones held upright and on TV, where up/down is the natural D-pad move.
-    if (compact || Nebula.form.isTv) {
-        Column(verticalArrangement = Arrangement.spacedBy(s.dp(10))) { modes.forEach { content(it, Modifier.fillMaxWidth()) } }
+        Spacer(Modifier.height(s.dp(10)))
+        NebulaButton(
+            if (running.quitting) "Quitting…" else "Quit game", onClick = { if (!running.quitting) running.onQuit() },
+            style = ButtonStyle.Secondary, icon = Icons.Rounded.PowerSettingsNew,
+        )
     } else {
-        Row(horizontalArrangement = Arrangement.spacedBy(s.dp(12))) { modes.forEach { content(it, Modifier.weight(1f)) } }
+        PlayCard(
+            title = "Play",
+            subtitle = if (choice == DisplayMode.VIRTUAL) modeLabel(ctx, choice, ui.settings) else "Desktop · the PC's own screen",
+            icon = Icons.Rounded.PlayArrow, onClick = { onPlay(choice) }, modifier = Modifier.fillMaxWidth().focusRequester(primary),
+        )
+        Spacer(Modifier.height(s.dp(10)))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Screen", style = Nebula.type.label, color = NebulaColors.textMuted)
+            Spacer(Modifier.width(s.dp(10)))
+            Segmented(listOf("Virtual display" to DisplayMode.VIRTUAL, "Desktop" to DisplayMode.MIRROR), choice) { choice = it }
+        }
     }
-    if (asleepHost != null || onCommands != null || onGameSettings != null) {
+    if (asleepHost != null || onGameSettings != null) {
         Spacer(Modifier.height(s.dp(10)))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(s.dp(8))) {
             if (asleepHost != null) Pill("$asleepHost is asleep · Play wakes it", color = NebulaColors.warning)
             if (onGameSettings != null) NebulaButton("Game settings", onClick = onGameSettings, style = ButtonStyle.Ghost, icon = Icons.Outlined.Tune)
-            if (onCommands != null) NebulaButton("Host commands", onClick = onCommands, style = ButtonStyle.Ghost, icon = Icons.Outlined.Terminal)
         }
     }
     GameSettingsChips(ui)
-    if (!showNote) return
-    Spacer(Modifier.height(s.dp(10)))
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Rounded.Check, null, tint = NebulaColors.success, modifier = Modifier.size(s.dp(16)))
-        Spacer(Modifier.width(s.dp(6)))
-        Text(
-            if (ui.remembered) "Nebula remembers your choice for this game" else "Your choice is remembered for this game",
-            style = Nebula.type.label, color = NebulaColors.textSecondary,
-        )
-    }
 }
 
+/** The page's main action: a large accent button with what it does underneath. */
 @Composable
-private fun PlayCard(highlighted: Boolean, title: String, subtitle: String, icon: ImageVector, onClick: () -> Unit, modifier: Modifier) {
+private fun PlayCard(title: String, subtitle: String, icon: ImageVector, onClick: () -> Unit, modifier: Modifier) {
     val s = Nebula.scale
     val shape = RoundedCornerShape(s.dp(14))
     Row(
         modifier
-            .heightIn(min = s.dp(76))
+            .heightIn(min = s.dp(68))
             .nebulaClickable(shape, onClick, focusScale = 1.02f)
-            .background(if (highlighted) NebulaColors.accent else Color(0xB3111113), shape)
-            .then(if (highlighted) Modifier else Modifier.border(1.dp, NebulaColors.controlBorder, shape))
-            .padding(horizontal = s.dp(14), vertical = s.dp(12)),
+            .background(NebulaColors.accent, shape)
+            .padding(horizontal = s.dp(18), vertical = s.dp(12)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, tint = if (highlighted) Color.White else NebulaColors.text, modifier = Modifier.size(s.dp(24)))
-        Spacer(Modifier.width(s.dp(12)))
+        Icon(icon, null, tint = Color.White, modifier = Modifier.size(s.dp(30)))
+        Spacer(Modifier.width(s.dp(14)))
         Column {
-            Text(title, style = Nebula.type.bodyStrong, color = if (highlighted) Color.White else NebulaColors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(subtitle, style = Nebula.type.label, color = if (highlighted) Color.White.copy(alpha = 0.82f) else NebulaColors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, style = Nebula.type.heading, color = Color.White, maxLines = 1)
+            Text(subtitle, style = Nebula.type.label, color = Color.White.copy(alpha = 0.82f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

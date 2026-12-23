@@ -94,6 +94,7 @@ import io.github.f_e_n_y_x.nebula.ui.components.Pill
 import io.github.f_e_n_y_x.nebula.ui.components.StatusDot
 import io.github.f_e_n_y_x.nebula.ui.components.label
 import io.github.f_e_n_y_x.nebula.ui.components.nebulaClickable
+import io.github.f_e_n_y_x.nebula.ui.components.initialFocus
 import io.github.f_e_n_y_x.nebula.ui.theme.GeistMono
 import io.github.f_e_n_y_x.nebula.ui.theme.Nebula
 import io.github.f_e_n_y_x.nebula.ui.theme.NebulaColors
@@ -120,7 +121,7 @@ fun OnboardingScreen(container: AppContainer, nav: Navigator) {
                 style = t.body, color = NebulaColors.textSecondary, textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(s.dp(32)))
-            NebulaButton("Find my PC", onClick = { nav.top(Route.Hosts) }, icon = Icons.Outlined.WifiFind, modifier = Modifier.fillMaxWidth())
+            NebulaButton("Find my PC", onClick = { nav.top(Route.Hosts) }, icon = Icons.Outlined.WifiFind, modifier = Modifier.fillMaxWidth().initialFocus())
             Spacer(Modifier.height(s.dp(12)))
             Text(
                 if (container.isDemo) "Demo build: shows a sample host with real artwork." else "Nebula is private: no account, no tracking.",
@@ -193,6 +194,7 @@ fun HostsScreen(container: AppContainer, nav: Navigator) {
             HostActionToasts(actions)
             var menuFor by remember { mutableStateOf<String?>(null) }
             HostCard(h,
+                modifier = if (h.id == hosts.first().id) Modifier.initialFocus() else Modifier,
                 wake = wake,
                 sleeping = busy == HostActionsViewModel.SLEEP,
                 onMenu = { if (it == "test") vm.testConnection(h.id) else menuFor = it },
@@ -215,14 +217,15 @@ fun HostsScreen(container: AppContainer, nav: Navigator) {
             if (adding) {
                 AddHostField(onAdd = { vm.addManual(it); adding = false }, onCancel = { adding = false })
             } else {
-                NebulaButton("Add a PC by address", onClick = { adding = true }, icon = Icons.Outlined.Add, style = ButtonStyle.Secondary)
+                NebulaButton("Add a PC by address", onClick = { adding = true }, icon = Icons.Outlined.Add, style = ButtonStyle.Secondary,
+                    modifier = if (hosts.isEmpty()) Modifier.initialFocus(searching) else Modifier)
             }
         }
     }
 }
 
 @Composable
-private fun HostCard(host: Host, wake: WakeState?, sleeping: Boolean, onMenu: (String) -> Unit, onPrimary: () -> Unit) {
+private fun HostCard(host: Host, wake: WakeState?, sleeping: Boolean, onMenu: (String) -> Unit, onPrimary: () -> Unit, modifier: Modifier = Modifier) {
     val s = Nebula.scale
     val t = Nebula.type
     val shape = RoundedCornerShape(s.dp(16))
@@ -241,7 +244,7 @@ private fun HostCard(host: Host, wake: WakeState?, sleeping: Boolean, onMenu: (S
     val canTest = host.paired && host.status != HostStatus.OFFLINE
     val hasMenu = canTest || sleepGate != Gate.UNSUPPORTED || host.features.commands != Gate.UNSUPPORTED
     Column(
-        Modifier
+        modifier
             .fillMaxWidth()
             .nebulaClickable(shape, onPrimary, focusScale = 1.02f)
             .background(NebulaColors.surface, shape)
@@ -372,7 +375,9 @@ fun PairScreen(container: AppContainer, nav: Navigator, hostId: String) {
     val t = Nebula.type
     val name = host?.name ?: "your PC"
     Box(Modifier.fillMaxSize().background(NebulaColors.bg).nebulaBackdrop()) {
-        NebulaIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", { nav.back() }, Modifier.statusBarsPadding().padding(s.dp(20)))
+        // Back has focus while the PIN shows (nothing else to press), so a remote's OK isn't dead.
+        NebulaIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", { nav.back() }, Modifier.statusBarsPadding().padding(s.dp(20))
+            .then(if (state is PairingState.ShowPin || state == PairingState.Connecting) Modifier.initialFocus(state::class) else Modifier))
         Column(
             Modifier.align(Alignment.Center).widthIn(max = s.dp(560)).padding(s.dp(28)),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -427,7 +432,7 @@ fun PairScreen(container: AppContainer, nav: Navigator, hostId: String) {
                     Spacer(Modifier.height(s.dp(8)))
                     Text("Your games are ready.", style = t.body, color = NebulaColors.textSecondary)
                     Spacer(Modifier.height(s.dp(24)))
-                    NebulaButton("Open library", onClick = { nav.top(Route.Library(hostId)) })
+                    NebulaButton("Open library", onClick = { nav.top(Route.Library(hostId)) }, modifier = Modifier.initialFocus())
                 }
                 is PairingState.Failed -> {
                     Text("Couldn't pair with $name", style = t.title, color = NebulaColors.text, textAlign = TextAlign.Center)
@@ -437,7 +442,7 @@ fun PairScreen(container: AppContainer, nav: Navigator, hostId: String) {
                     PairingAsRow(pairingAs, renamedLate = false, onRename = vm::renameDevice)
                     Spacer(Modifier.height(s.dp(24)))
                     Row(horizontalArrangement = Arrangement.spacedBy(s.dp(10))) {
-                        NebulaButton("Try again", onClick = { vm.start() })
+                        NebulaButton("Try again", onClick = { vm.start() }, modifier = Modifier.initialFocus())
                         NebulaButton("Back", onClick = { nav.back() }, style = ButtonStyle.Secondary)
                     }
                 }

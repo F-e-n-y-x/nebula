@@ -22,10 +22,10 @@ sealed interface Wiring {
     /** A V+ action Nebula performs (export, import, custom resolutions, reset). */
     data object Action : Wiring
 
-    /** Not built yet: shown greyed with "Coming in [release]" and [why]. */
+    /** Not built yet ([release], [why]); hidden from Settings until it is. */
     data class ComingSoon(val release: String, val why: String) : Wiring
 
-    /** Deliberately not part of Nebula; shown greyed with [why]. */
+    /** Deliberately not part of Nebula ([why]); hidden from Settings. */
     data class NotInNebula(val why: String) : Wiring
 }
 

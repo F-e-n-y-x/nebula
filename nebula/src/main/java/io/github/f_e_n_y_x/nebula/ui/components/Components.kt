@@ -95,6 +95,17 @@ fun Modifier.nebulaClickable(
         )
 }
 
+/**
+ * Takes focus once when first shown (again when [key] changes), so a TV remote's OK works at once
+ * and the focus ring shows where you are. Touch mode ignores it. Put it before the clickable.
+ */
+@Composable
+fun Modifier.initialFocus(key: Any? = Unit): Modifier {
+    val r = remember { androidx.compose.ui.focus.FocusRequester() }
+    androidx.compose.runtime.LaunchedEffect(key) { runCatching { r.requestFocus() } }
+    return focusRequester(r)
+}
+
 enum class ButtonStyle { Primary, Secondary, Ghost, Danger }
 
 @Composable

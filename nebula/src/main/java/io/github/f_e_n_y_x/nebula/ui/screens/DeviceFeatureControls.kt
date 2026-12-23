@@ -163,7 +163,7 @@ internal fun StatsOverlayControls(prefs: LegacyPrefs, cfg: StatsOverlaySettings,
         ControlGroup("Size") {
             Segmented(StatSize.entries.map { it.label to it }, cfg.size) { StatsOverlaySettings.setSize(prefs, it) }
         }
-        ControlGroup("Transparency", "Shared with the other stream overlays (keyboard, on-screen controls, mouse bar, float ball).") {
+        ControlGroup("Transparency", "Shared with the other stream overlays (keyboard, on-screen controls, mouse bar, floating button).") {
             SliderField(
                 label = "Overlay transparency", value = (100 - cfg.opacity).toFloat(), range = 0f..90f, step = 5f, unit = "%",
                 onValueChange = { setOverlayOpacity(ctx, 100 - it.toInt()) },

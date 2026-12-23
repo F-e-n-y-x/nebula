@@ -17,11 +17,13 @@ import org.junit.runner.RunWith
 class LibraryFlowTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
-    @Test fun libraryOpensDetailsWithBothPlayModes() {
+    @Test fun libraryOpensDetailsWithPlayAndScreenChoice() {
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Details").fetchSemanticsNodes().isNotEmpty() }
         compose.onAllNodesWithText("Details").onFirst().performClick()
-        compose.waitUntil(10_000) { compose.onAllNodes(hasText("Virtual display")).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Desktop (Mirror)").assertIsDisplayed()
+        compose.waitUntil(10_000) { compose.onAllNodes(hasText("Screen")).fetchSemanticsNodes().isNotEmpty() }
+        // One Play (or Resume while it runs), with the screen as a small choice under it.
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("Play") or hasText("Resume")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Desktop").assertIsDisplayed()
         compose.onNodeWithText("Virtual display").assertIsDisplayed()
     }
 

@@ -94,12 +94,13 @@ fun scaleModeOf(prefs: LegacyPrefs): ScaleMode {
         ?: if (prefs.prefs.getBoolean("checkbox_stretch_video", false)) ScaleMode.STRETCH else ScaleMode.FIT
 }
 
-/** Every V+ preference for one [group], rendered with Nebula controls, grouped by V+ section. */
+/** Inherited preferences ([specs]), rendered with Nebula controls; [sectionHeaders] adds their topic titles. */
 @Composable
 internal fun LegacySettingsList(
     group: String,
     specs: List<SettingSpec> = legacySettings.filter { it.group == group && it.key !in nativeKeys },
     header: String? = null,
+    sectionHeaders: Boolean = true,
 ) {
     val ctx = LocalContext.current
     val prefs = remember { LegacyPrefs(ctx) }
@@ -109,7 +110,7 @@ internal fun LegacySettingsList(
         header?.let { Text(it, style = Nebula.type.heading, color = NebulaColors.text, modifier = Modifier.padding(top = s.dp(12))) }
         var lastSection: String? = "\u0000"
         specs.forEach { spec ->
-            if (spec.section != lastSection) {
+            if (sectionHeaders && spec.section != lastSection) {
                 lastSection = spec.section
                 spec.section?.let { SectionTitle(it, Modifier.padding(top = s.dp(14), bottom = s.dp(2))) }
             }
@@ -118,12 +119,13 @@ internal fun LegacySettingsList(
     }
 }
 
+/** One inherited setting. Rows that don't work in Nebula (planned or left out) aren't shown at all. */
 @Composable
 internal fun LegacyRow(spec: SettingSpec, prefs: LegacyPrefs) {
     val s = Nebula.scale
-    when (val state = rowState(spec.key)) {
-        is RowState.Coming -> return NotLiveRow(spec, "Coming in ${state.release}", state.why)
-        is RowState.Unavailable -> if (spec.kind !is SettingKind.Action || spec.key !in liveActions) return NotLiveRow(spec, null, state.why)
+    when (rowState(spec.key)) {
+        is RowState.Coming -> return
+        is RowState.Unavailable -> if (spec.kind !is SettingKind.Action || spec.key !in liveActions) return
         RowState.Live -> Unit
     }
     val enabled = prefs.enabled(spec)
@@ -152,32 +154,6 @@ internal fun LegacyRow(spec: SettingSpec, prefs: LegacyPrefs) {
 
 /** V+ actions Nebula performs itself. */
 private val liveActions = setOf("custom_resolutions", "config_sync_export", "config_sync_import", "config_sync_import_external_snapshot", "reset_osc")
-
-/**
- * A setting that isn't live: greyed, not focusable or clickable, with why. [badge] ("Coming in
- * 0.4") marks planned work; without it the setting is deliberately not part of Nebula.
- */
-@Composable
-private fun NotLiveRow(spec: SettingSpec, badge: String?, why: String) {
-    val s = Nebula.scale
-    Row(
-        Modifier.fillMaxWidth().card(s).padding(horizontal = s.dp(16), vertical = s.dp(12))
-            .notLiveSemantics(spec.title, badge, why),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f).alpha(0.62f)) {
-            Text(spec.title, style = Nebula.type.bodyStrong, color = NebulaColors.text)
-            Text(why, style = Nebula.type.label, color = NebulaColors.textMuted, maxLines = 3)
-        }
-        if (badge != null) {
-            Spacer(Modifier.width(s.dp(12)))
-            Pill(badge, color = NebulaColors.accentText, background = NebulaColors.accentTint)
-        }
-    }
-}
-
-private fun Modifier.notLiveSemantics(title: String, badge: String?, why: String) =
-    this.then(Modifier.semantics(mergeDescendants = true) { contentDescription = listOfNotNull(title, badge, why).joinToString(". "); disabled() })
 
 private fun Modifier.card(s: io.github.f_e_n_y_x.nebula.ui.theme.NebulaScale) =
     this.background(NebulaColors.surface, RoundedCornerShape(s.dp(12)))

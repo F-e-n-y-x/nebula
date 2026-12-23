@@ -264,7 +264,7 @@ private fun DevicePresetSection(container: AppContainer, ui: GameSettingsUi, vm:
         }
         Setting("Screen on the PC", "What Play starts with. Both buttons stay on the game's page.") {
             Segmented(
-                listOf(usingSettings<DisplayMode>(modeShort(g.defaultMode)), "Virtual display" to DisplayMode.VIRTUAL, "Desktop (Mirror)" to DisplayMode.MIRROR),
+                listOf(usingSettings<DisplayMode>(modeShort(g.defaultMode)), "Virtual display" to DisplayMode.VIRTUAL, "Desktop" to DisplayMode.MIRROR),
                 p.displayMode,
             ) { m -> vm.update { it.copy(displayMode = m) } }
         }
