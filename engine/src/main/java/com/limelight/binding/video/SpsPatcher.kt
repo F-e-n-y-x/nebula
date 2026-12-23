@@ -37,6 +37,9 @@ class SpsPatcher(
     /**
      * Parses, patches, and reconstructs an H.264 SPS NALU.
      *
+     * An SPS the parser cannot read goes to the decoder unchanged: the patches only lower latency
+     * and work around old decoders, so losing them is better than ending the stream.
+     *
      * @param decodeUnitData Raw NALU data including Annex B start code
      * @param decodeUnitLength Length of valid data in the array
      * @param refFrameInvalidationActive Whether RFI is enabled (skips some patches)
@@ -54,11 +57,29 @@ class SpsPatcher(
         initialHeight: Int,
         refreshRate: Int,
         needsBaselineSpsHack: Boolean,
+    ): PatchResult = try {
+        parseAndPatch(
+            decodeUnitData, decodeUnitLength, refFrameInvalidationActive,
+            initialWidth, initialHeight, refreshRate, needsBaselineSpsHack,
+        )
+    } catch (e: RuntimeException) {
+        LimeLog.warning("Couldn't patch the SPS, using it as it came: $e")
+        PatchResult(decodeUnitData.copyOf(decodeUnitLength), null)
+    }
+
+    private fun parseAndPatch(
+        decodeUnitData: ByteArray,
+        decodeUnitLength: Int,
+        refFrameInvalidationActive: Boolean,
+        initialWidth: Int,
+        initialHeight: Int,
+        refreshRate: Int,
+        needsBaselineSpsHack: Boolean,
     ): PatchResult {
         val startSeqLen = if (decodeUnitData[2] == 0x01.toByte()) 3 else 4
 
         // Parse the SPS (H264Utils safely handles Annex B NALUs with escape sequences)
-        val spsBuf = ByteBuffer.wrap(decodeUnitData)
+        val spsBuf = ByteBuffer.wrap(decodeUnitData, 0, decodeUnitLength)
         spsBuf.position(startSeqLen + 1) // Skip start code + NAL header
         val sps = H264Utils.readSPS(spsBuf)
 
