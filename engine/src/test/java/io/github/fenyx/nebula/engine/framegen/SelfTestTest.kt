@@ -38,20 +38,23 @@ class SelfTestTest {
     }
 
     @Test fun `missing Vulkan features are unsupported, naming the feature`() {
-        val noRobust = eval(caps = adreno830.replace("robustness2=1 null_descriptor=1", "robustness2=0 null_descriptor=0"))
-        assertEquals(SelfTestVerdict.UNSUPPORTED, noRobust.verdict)
-        assertEquals("robustness2", noRobust.firstFailure!!.id)
         assertEquals(SelfTestVerdict.UNSUPPORTED, eval(caps = adreno830.replace("ahb=1", "ahb=0")).verdict)
         assertEquals(SelfTestVerdict.UNSUPPORTED, eval(caps = "vulkan=1 api=1.0.61 gpu=Old").verdict)
         assertEquals(SelfTestVerdict.UNSUPPORTED, eval(caps = "vulkan=0 reason=no-loader").verdict)
+    }
+
+    @Test fun `a GPU without null descriptors is judged by the benchmark`() {
+        val caps = adreno830.replace("robustness2=1 null_descriptor=1", "robustness2=0 null_descriptor=0")
+        val mali = eval(caps = caps)
+        assertEquals(SelfTestVerdict.PASSED, mali.verdict)
+        assertTrue(mali.checks.single { it.id == "robustness2" }.detail.startsWith("using the built-in fallback; missing VK_EXT_robustness2"))
+        assertEquals(SelfTestVerdict.FAILED, eval(caps = caps, b = "error=vkCreateDevice failed").verdict)
     }
 
     @Test fun `a failure names the missing Vulkan extension and the report text carries it in full`() {
         val noExt = eval(caps = adreno830.replace("external_memory=1", "external_memory=0"))
         assertEquals("ahb", noExt.firstFailure!!.id)
         assertEquals("missing VK_KHR_external_memory (ahb=1 external_memory=0 dedicated=1)", noExt.firstFailure!!.detail)
-        val noNull = eval(caps = adreno830.replace("null_descriptor=1", "null_descriptor=0"))
-        assertTrue(noNull.firstFailure!!.detail, noNull.firstFailure!!.detail.startsWith("missing nullDescriptor feature of VK_EXT_robustness2"))
         val text = noExt.fullText()
         assertTrue(text, text.contains("FAIL Hardware-buffer import (VK_ANDROID_external_memory_android_hardware_buffer): missing VK_KHR_external_memory"))
         assertTrue(text, text.contains("raw caps: " + adreno830.replace("external_memory=1", "external_memory=0")))

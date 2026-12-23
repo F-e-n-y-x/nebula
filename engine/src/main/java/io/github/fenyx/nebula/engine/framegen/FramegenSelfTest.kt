@@ -189,7 +189,12 @@ object SelfTestEvaluator {
                     val ahb = kv["ahb"] == "1" && kv["external_memory"] == "1" && kv["dedicated"] == "1"
                     add("ahb", "Hardware-buffer import (VK_ANDROID_external_memory_android_hardware_buffer)", ahb, missing(kv, "ahb", "external_memory", "dedicated"))
                     add("ycbcr", "YCbCr video sampling (samplerYcbcrConversion)", kv["ycbcr"] == "1", missing(kv, "ycbcr"))
-                    add("robustness2", "Null descriptors (VK_EXT_robustness2 nullDescriptor)", kv["null_descriptor"] == "1", missing(kv, "robustness2", "null_descriptor"))
+                    // Not required: without it (most Mali GPUs) the engine binds a blank image instead, and
+                    // the benchmark below still has to pass.
+                    add(
+                        "robustness2", "Null descriptors (VK_EXT_robustness2 nullDescriptor)", true,
+                        (if (kv["null_descriptor"] == "1") "" else "using the built-in fallback; ") + missing(kv, "robustness2", "null_descriptor"),
+                    )
                 }
             }
         }

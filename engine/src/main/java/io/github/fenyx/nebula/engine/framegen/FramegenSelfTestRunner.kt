@@ -150,7 +150,7 @@ object FramegenSelfTestRunner {
     private var current: Run? = null
 
     /** Engine revision that the report's fingerprint includes; bump when the native pipeline changes. */
-    const val NATIVE_REVISION = "nebula-fg-1"
+    const val NATIVE_REVISION = "nebula-fg-2"
 
     /** Pause between the end of a stream and a queued check, so the decoder and GPU are released. */
     private const val AFTER_STREAM_DELAY_MS = 2_000L
