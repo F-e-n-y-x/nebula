@@ -523,24 +523,31 @@ class EngineStreamRepository(
         @Suppress("DEPRECATION")
         rotation = { surface.activity.windowManager.defaultDisplay.rotation }
         val r = Run(this, game, surface, request, fb, mf)
-        run = r
+        // One stream at a time: a newer start (a second stream screen, Resume, a play link) ends
+        // the older one and waits until its connection is down, so the PC never sees two sessions.
+        withContext(Dispatchers.Main.immediate) { run.also { run = r } }?.end()
         // startStream must run on the main thread with a live surface.
         withContext(Dispatchers.Main.immediate) {
-            runCatching { r.open(request) }
-                .onFailure { trySend(StreamState.Failed(it.message ?: "Couldn't start the stream.")); channel.close() }
+            if (run === r) {
+                runCatching { r.open(request) }
+                    .onFailure { trySend(StreamState.Failed(it.message ?: "Couldn't start the stream.")); channel.close() }
+            }
         }
         awaitClose {
-            if (run === r) run = null
-            session?.disconnect()
-            session = null
-            releaseFeedback()
+            fb.release()
+            mf.release()
+            if (feedback === fb) feedback = null
+            if (motion === mf) motion = null
+            // Only this stream's own connection: a newer stream may be current by now.
+            if (run === r) {
+                run = null
+                session?.disconnect()
+                session = null
+            }
         }
     }
 
-    private fun releaseFeedback() {
-        feedback?.release(); feedback = null
-        motion?.release(); motion = null
-    }
+    override val isActive: Boolean get() = run != null
 
     override fun stop(quitApp: Boolean) {
         val s = session ?: return
@@ -590,6 +597,18 @@ class EngineStreamRepository(
             else android.util.Log.w("Nebula", "Live resolution: no new video surface within $SURFACE_TIMEOUT_MS ms; reusing the old one")
         }
 
+        /** A newer stream replaces this one: end it for the screen and wait for its connection to stop. */
+        suspend fun end() {
+            val s = withContext(Dispatchers.Main.immediate) {
+                statsJob?.cancel()
+                // Retire it first, so its "ended" callback is ignored.
+                session.also { session = null }
+            }
+            out.trySend(StreamState.Ended("Another stream started."))
+            out.channel.close()
+            if (s != null) stopAndWait(s)
+        }
+
         /** Ends [s] and waits (up to [STOP_TIMEOUT_MS]) until its connection is torn down. */
         private suspend fun stopAndWait(s: StreamSession) {
             val stopped = CompletableDeferred<Unit>()
@@ -608,6 +627,8 @@ class EngineStreamRepository(
             var mine: StreamSession? = null
             // Callbacks are posted to the main thread, so they run after `mine` is set below.
             fun isMine() = mine != null && session === mine
+            // Why this connection failed, for the stopped card (never a bare "error 0").
+            val failure = StreamFailure()
             val listener = object : StreamListener {
                 override fun onStageStarting(stage: String) {
                     if (isMine()) io.github.f_e_n_y_x.nebula.diagnostics.ConnectionTimeline.shared.stage(stage)
@@ -637,30 +658,28 @@ class EngineStreamRepository(
                     if (isMine()) motion.onRequest(controller, type, rateHz)
                 }
 
+                override fun onMessage(message: String, transient: Boolean) {
+                    if (isMine()) failure.onMessage(message, transient)
+                }
+
                 override fun onStageFailed(stage: String, errorCode: Int) {
                     if (!isMine()) return
-                    val why = "Couldn't start the stream: $stage failed (error $errorCode)."
-                    val p = pending
-                    if (p != null) p.complete(Result.failure(IllegalStateException(why))) else out.trySend(StreamState.Failed(why))
+                    // The end that follows reports it, once: a second, generic "Failed" used to overwrite it.
+                    val why = failure.stageFailed(stage, errorCode)
+                    pending?.complete(Result.failure(IllegalStateException(why)))
                 }
 
                 override fun onEnded(reason: StreamEndReason, errorCode: Int) {
                     if (!isMine()) return
                     session = null
                     statsJob?.cancel()
+                    val why = failure.ended(reason, errorCode)
                     val p = pending
                     if (p != null) {
-                        p.complete(Result.failure(IllegalStateException(reason.message(errorCode) ?: "The PC ended the connection.")))
+                        p.complete(Result.failure(IllegalStateException(why ?: "The PC ended the connection.")))
                         return
                     }
-                    out.trySend(
-                        when (reason) {
-                            StreamEndReason.USER_QUIT -> StreamState.Ended(null)
-                            StreamEndReason.ERROR -> StreamState.Failed(reason.message(errorCode)!!)
-                            else -> StreamState.Ended(reason.message(errorCode))
-                        },
-                    )
-                    releaseFeedback()
+                    out.trySend(if (reason == StreamEndReason.ERROR) StreamState.Failed(why!!) else StreamState.Ended(why))
                     out.channel.close()
                 }
             }
@@ -742,6 +761,42 @@ internal fun HostCursorState.toDomain(): RemoteCursor = RemoteCursor(
     visible = visible,
     image = shape?.let { RemoteCursorImage(it.id, it.width, it.height, it.hotspotX, it.hotspotY, it.argb) },
 )
+
+/**
+ * Why a stream failed: the engine's own messages (launch refused, not paired, decoder, firewall)
+ * beat a bare stage name and error code, and a later generic end never replaces them.
+ */
+internal class StreamFailure {
+    private val messages = LinkedHashSet<String>()
+    private var stageFailure: String? = null
+
+    fun onMessage(message: String, transient: Boolean) {
+        val m = message.trim()
+        if (!transient && m.isNotEmpty()) messages += if (m.last() in ".!?)") m else "$m."
+    }
+
+    /** A connection stage failed; returns the reason to show. */
+    fun stageFailed(stage: String, errorCode: Int): String = stageFailure ?: (messages() ?: when {
+        // The app launch stage is named by its numeric id and has no code of its own.
+        errorCode == 0 || stage.toIntOrNull() != null -> "Couldn't start the stream. Check that the PC is on and Nova is running, then try again."
+        else -> "${plainStageFailure(stage)} (Error $errorCode at $stage.)"
+    }).also { stageFailure = it }
+
+    /** moonlight-common-c's stage names, said the way a player can act on. */
+    private fun plainStageFailure(stage: String): String = when {
+        stage.startsWith("name resolution") -> "Couldn't find the PC on the network. Check that both devices are on the same network."
+        stage.startsWith("RTSP") -> "The PC didn't accept the stream setup. Check that Nova is running and its firewall allows streaming."
+        stage.endsWith("establishment") || stage.endsWith("initialization") ->
+            "The stream couldn't get through to the PC. Check the PC's firewall, or try Test connection."
+        else -> "Couldn't start the stream."
+    }
+
+    /** The text for a stream that ended with [reason]; null when the user left. */
+    fun ended(reason: StreamEndReason, errorCode: Int): String? =
+        if (reason == StreamEndReason.ERROR) stageFailure ?: messages() ?: reason.message(errorCode) else reason.message(errorCode)
+
+    private fun messages() = messages.takeIf { it.isNotEmpty() }?.joinToString(" ")
+}
 
 private fun StreamEndReason.message(errorCode: Int): String? = when (this) {
     StreamEndReason.USER_QUIT -> null

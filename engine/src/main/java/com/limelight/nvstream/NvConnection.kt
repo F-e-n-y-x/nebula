@@ -95,15 +95,23 @@ open class NvConnection(
         }
     }
 
+    /** This connection's hold on the native slot; see [ConnectionGate]. */
+    private val gate = ConnectionGate(connectionAllowed)
+
+    /**
+     * Ends this connection. Safe at any time and more than once: before the native connection
+     * started it only stops the start (no RTSP, no second connection); it never stops or frees
+     * the slot of another connection.
+     */
     fun stop() {
-        MoonBridge.interruptConnection()
+        gate.stop {
+            MoonBridge.interruptConnection()
 
-        synchronized(MoonBridge::class.java) {
-            MoonBridge.stopConnection()
-            MoonBridge.cleanupBridge()
+            synchronized(MoonBridge::class.java) {
+                MoonBridge.stopConnection()
+                MoonBridge.cleanupBridge()
+            }
         }
-
-        connectionAllowed.release()
     }
 
     /**
@@ -410,6 +418,8 @@ open class NvConnection(
                     return@Thread
                 }
                 context.connListener.stageComplete(appName)
+                // Left while the app launched: the session already ended, so don't connect.
+                if (gate.isStopped) return@Thread
             } catch (e: HostHttpResponseException) {
                 e.printStackTrace()
                 val hostMessage = when (e.getSunshineErrorCode()) {
@@ -443,10 +453,14 @@ open class NvConnection(
 
             try {
                 val waitStartTime = SystemClock.elapsedRealtime()
-                connectionAllowed.acquire()
+                val entered = gate.enter()
                 val waitMs = SystemClock.elapsedRealtime() - waitStartTime
                 if (waitMs > 10) {
                     LimeLog.info("Connection step 'connection slot wait' completed in ${waitMs}ms")
+                }
+                if (!entered) {
+                    LimeLog.info("Stream stopped before the native connection started")
+                    return@Thread
                 }
             } catch (e: InterruptedException) {
                 context.connListener.displayMessage(e.message ?: "")
@@ -485,7 +499,7 @@ open class NvConnection(
                     )
                 }
                 if (ret != 0) {
-                    connectionAllowed.release()
+                    gate.leave()
                     return@synchronized
                 }
             }

@@ -118,7 +118,7 @@ fun LibraryScreen(container: AppContainer, nav: Navigator, hostId: String, layou
     // A sleeping PC is woken first; the game launches once it answers.
     val start: (String, String, DisplayMode) -> Unit = { gameId, name, mode ->
         waking = name
-        hostVm.playWhenAwake { waking = null; nav.push(Route.Stream(hostId, gameId, mode)) }
+        hostVm.play(gameId) { waking = null; nav.push(Route.Stream(hostId, gameId, mode)) }
     }
     val games = remember(container, hostId) { container.library.observeGames(hostId) }
     val actions = HomeActions(
@@ -141,6 +141,7 @@ fun LibraryScreen(container: AppContainer, nav: Navigator, hostId: String, layou
             }
         }
         WakeOverlay(host?.name ?: "your PC", waking, wake, onCancel = { waking = null; hostVm.cancelWake() }, onRetry = hostVm::retryWake)
+        SwitchGameDialog(hostVm, waking)
     }
 }
 

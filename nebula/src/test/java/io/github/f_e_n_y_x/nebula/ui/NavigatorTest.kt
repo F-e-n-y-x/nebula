@@ -1,6 +1,8 @@
 package io.github.f_e_n_y_x.nebula.ui
 
 import androidx.compose.runtime.mutableStateListOf
+import io.github.f_e_n_y_x.nebula.domain.model.DisplayMode
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -70,5 +72,26 @@ class NavigatorTest {
         assertEquals(Route.Library("atom"), nav.home)
         paired = emptyList()
         assertEquals(Route.Hosts, nav.home)
+    }
+
+    @Test fun aSecondStreamScreenNeverOpensOverTheFirst() {
+        // A double tap on Play, or Play then Resume, used to start two sessions on the same PC.
+        nav.top(Route.Library("atom")); nav.push(Route.Details("atom", "gta5"))
+        nav.push(Route.Stream("atom", "gta5", DisplayMode.VIRTUAL))
+        nav.push(Route.Stream("atom", "gta5", DisplayMode.VIRTUAL))
+        nav.push(Route.Stream("atom", "wukong", DisplayMode.MIRROR))
+        assertEquals(1, stack.count { it is Route.Stream })
+        assertEquals(Route.Stream("atom", "gta5", DisplayMode.VIRTUAL), stack.last())
+    }
+
+    @Test fun reconnectOpensAFreshStreamScreenInPlace() {
+        nav.top(Route.Library("atom")); nav.push(Route.Stream("atom", "gta5", DisplayMode.VIRTUAL))
+        val ended = stack.last()
+        nav.restartStream()
+        assertEquals(2, stack.size)
+        val fresh = stack.last() as Route.Stream
+        // A different key, so the ended screen's state isn't reused.
+        assertNotEquals(ended, fresh)
+        assertEquals(Route.Stream("atom", "gta5", DisplayMode.VIRTUAL, launch = 1), fresh)
     }
 }

@@ -320,14 +320,53 @@ class StreamViewModel(private val c: AppContainer, val hostId: String, val gameI
     /** Settings' default resolution and frame rate, for the picker's "current" hints. */
     val settings: StateFlow<StreamSettings> = c.prefs.streamSettings.stateIn(this, StreamSettings())
 
+    /** The video surface is gone (app in the background, screen off) and none came back yet. */
+    private var hidden = false
+    /** This screen's stream ended while its surface was gone, i.e. while Nebula was in the background. */
+    private var endedHidden = false
+    /** This screen's stream has ended or failed. */
+    private var finished = false
+
+    private val _hostTest = MutableStateFlow<ConnectionTestUi?>(null)
+    /** The full connection test from the stopped card; null while its dialog is closed. */
+    val hostTest = _hostTest.asStateFlow()
+    private var hostTestJob: Job? = null
+
+    fun testHost() {
+        hostTestJob?.cancel()
+        _hostTest.value = ConnectionTestUi.Running(null)
+        hostTestJob = viewModelScope.launch {
+            val r = c.hosts.testConnection(hostId) { p -> _hostTest.value = ConnectionTestUi.Running(p) }
+            _hostTest.value = r.fold({ ConnectionTestUi.Done(it) }, { ConnectionTestUi.Failed(it.message ?: "The connection test failed.") })
+        }
+    }
+
+    fun closeHostTest() {
+        hostTestJob?.cancel()
+        _hostTest.value = null
+    }
+
+    /** Saves the test's suggestion as the stream settings; Retry then uses it. */
+    fun useSuggestion(s: io.github.f_e_n_y_x.nebula.domain.model.SuggestedSettings) = viewModelScope.launch {
+        c.prefs.updateStreamSettings { HostsViewModel.applySuggestion(it, s, c.deviceResolution()) }
+        closeHostTest()
+    }
+
+    /** The video surface went away; see [attach]. */
+    fun onSurfaceGone() { hidden = true }
+
     /**
      * Starts the stream into [target] the first time; later calls (a new surface after the app
-     * comes back from the background) move the running stream onto it.
+     * comes back from the background) move the running stream onto it. True when the stream ended
+     * while the app was in the background, so the screen can start it again.
      */
-    fun attach(target: StreamTarget) {
+    fun attach(target: StreamTarget): Boolean {
+        val wasHidden = hidden
+        hidden = false
         if (session != null) {
-            c.stream.reattach(target)
-            return
+            // An ended stream has no session left to move; never hand this surface to another screen's stream.
+            if (!finished) c.stream.reattach(target)
+            return finished && wasHidden && endedHidden
         }
         session = viewModelScope.launch {
             val g = loaded.await()
@@ -364,11 +403,15 @@ class StreamViewModel(private val c: AppContainer, val hostId: String, val gameI
                     c.onStreamLive(g.name)
                 }
                 if (it is StreamState.Ended || it is StreamState.Failed) {
+                    finished = true
+                    endedHidden = hidden
+                    if (hidden && it is StreamState.Ended && it.reason == null) _state.value = StreamState.Ended(ENDED_IN_BACKGROUND)
                     finishOverlay()
                     c.onStreamEnded()
                 }
             }
         }
+        return false
     }
 
     /**
@@ -574,15 +617,17 @@ class StreamViewModel(private val c: AppContainer, val hostId: String, val gameI
     }
 
     override fun onCleared() {
-        c.stream.stop(quitApp = false)
+        // Cancelling viewModelScope ends this screen's own stream (its flow disconnects its own
+        // connection). Never c.stream.stop() here: the current stream may already be a newer screen's.
         finishOverlay()
-        c.onStreamEnded()
+        if (session != null && !finished) c.onStreamEnded()
     }
 
     companion object {
         private const val TAG = "Nebula"
         /** How long Play waits for a PC without a saved game list to send one. */
         private const val GAME_LOOKUP_TIMEOUT_MS = 15_000L
+        const val ENDED_IN_BACKGROUND = "Disconnected while Nebula was in the background."
 
         /** The game's saved mode, else Settings' resolution ("this device" resolved) and frame rate. */
         fun startingMode(settings: StreamSettings, forGame: VideoMode?, device: Pair<Int, Int>): VideoMode =

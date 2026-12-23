@@ -111,6 +111,8 @@ interface StreamRepository {
     fun start(game: Game, mode: DisplayMode, settings: StreamSettings, target: StreamTarget): Flow<StreamState>
     /** Ends the stream; [quitApp] also closes the game on the PC instead of leaving it to resume. */
     fun stop(quitApp: Boolean)
+    /** True while a stream started here is starting or running (live, or kept in the background). */
+    val isActive: Boolean get() = false
     /** Moves a running stream onto a new surface (after the app returns from the background). */
     fun reattach(target: StreamTarget) {}
 

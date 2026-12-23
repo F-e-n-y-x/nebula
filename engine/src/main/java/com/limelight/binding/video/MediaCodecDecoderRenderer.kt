@@ -166,6 +166,26 @@ class MediaCodecDecoderRenderer(
     @Volatile
     private var stopping = false
     private var reportedCrash = false
+
+    /**
+     * Called once when the decoder fails for good. Upstream rethrew these on the decoder threads,
+     * which killed the whole app; Nebula ends the stream with a message instead.
+     */
+    @Volatile
+    var fatalErrorListener: ((RendererException) -> Unit)? = null
+    private val failed = AtomicBoolean(false)
+
+    /** A failure the decoder can't recover from: logs it, reports it once and stops decoding. */
+    private fun fail(e: RendererException) {
+        if (!reportedCrash) {
+            reportedCrash = true
+            crashListener.notifyCrash(e)
+        }
+        stopping = true
+        if (!failed.compareAndSet(false, true)) return
+        LimeLog.severe("Video decoder failed; ending the stream: ${e.stackTraceToString()}")
+        fatalErrorListener?.invoke(e)
+    }
     private var foreground = true
     @Volatile
     private var isProcessingPaused = false
@@ -1412,13 +1432,10 @@ class MediaCodecDecoderRenderer(
                         // Our Surface is probably invalid, so just stop
                         stopping = true
                         codecRecoveryType.set(CR_RECOVERY_TYPE_NONE)
-                    } catch (e: IllegalStateException) {
-                        // If we failed to recover after all of these attempts, just crash
-                        if (!reportedCrash) {
-                            reportedCrash = true
-                            crashListener.notifyCrash(e)
-                        }
-                        throw RendererException(createDiagnostics(), e)
+                    } catch (e: RuntimeException) {
+                        // Recovery failed after all of these attempts: end the stream.
+                        fail(RendererException(createDiagnostics(), e))
+                        codecRecoveryType.set(CR_RECOVERY_TYPE_NONE)
                     }
                 }
 
@@ -1535,12 +1552,8 @@ class MediaCodecDecoderRenderer(
             if (initialException != null) {
                 // This isn't the first time we've had an exception processing video
                 if (SystemClock.uptimeMillis() - initialExceptionTimestamp >= EXCEPTION_REPORT_DELAY_MS) {
-                    // It's been over 3 seconds and we're still getting exceptions. Throw the original now.
-                    if (!reportedCrash) {
-                        reportedCrash = true
-                        crashListener.notifyCrash(initialException!!)
-                    }
-                    throw initialException!!
+                    // It's been over 3 seconds and we're still getting exceptions: end the stream.
+                    fail(initialException!!)
                 }
             } else {
                 // This is the first exception we've hit
@@ -1824,12 +1837,7 @@ class MediaCodecDecoderRenderer(
             // We've been hung for 5 seconds and no other exception was reported,
             // so generate a decoder hung exception
             if (deltaMs >= 5000 && initialException == null) {
-                val decoderHungException = DecoderHungException(deltaMs)
-                if (!reportedCrash) {
-                    reportedCrash = true
-                    crashListener.notifyCrash(decoderHungException)
-                }
-                throw RendererException(createDiagnostics(), decoderHungException)
+                fail(RendererException(createDiagnostics(), DecoderHungException(deltaMs)))
             }
 
             return false
@@ -2360,11 +2368,8 @@ class MediaCodecDecoderRenderer(
             val exception = IllegalArgumentException(
                 "Decode unit length $decodeUnitLength too large for input buffer ${nextInputBuffer!!.limit()}"
             )
-            if (!reportedCrash) {
-                reportedCrash = true
-                crashListener.notifyCrash(exception)
-            }
-            throw RendererException(createDiagnostics(), exception)
+            fail(RendererException(createDiagnostics(), exception))
+            return MoonBridge.DR_OK
         }
 
         // Copy data from our buffer list into the input buffer

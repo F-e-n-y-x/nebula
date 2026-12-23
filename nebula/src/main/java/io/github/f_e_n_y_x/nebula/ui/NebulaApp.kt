@@ -76,7 +76,8 @@ sealed interface Route {
     data class Pair(val hostId: String) : Route
     data class Library(val hostId: String) : Route
     data class Details(val hostId: String, val gameId: String) : Route
-    data class Stream(val hostId: String, val gameId: String, val mode: DisplayMode) : Route
+    /** [launch] tells a fresh start of the same game apart from the screen of a stream that ended. */
+    data class Stream(val hostId: String, val gameId: String, val mode: DisplayMode, val launch: Int = 0) : Route
     /** [section] opens one settings section directly (its enum name, e.g. "Library"). */
     data class Settings(val section: String? = null) : Route
     /** The on-screen controls editor over a preview; with a game, it can assign a profile to it. */
@@ -94,7 +95,18 @@ class Navigator(
     private val pairedHostIds: () -> List<String> = { emptyList() },
 ) {
     val current: Route get() = stack.last()
-    fun push(r: Route) { stack.add(r) }
+
+    /** Opens [r]. A stream never opens over another stream (a double tap on Play, a second Resume). */
+    fun push(r: Route) {
+        if (r is Route.Stream && stack.any { it is Route.Stream }) return
+        stack.add(r)
+    }
+
+    /** Starts the stream on top again on a fresh screen (Reconnect, resume after the app was away). */
+    fun restartStream() {
+        val s = stack.last() as? Route.Stream ?: return
+        stack[stack.lastIndex] = s.copy(launch = s.launch + 1)
+    }
 
     /** Opens a game's details; from the tablet list pane it swaps the game shown instead of stacking pages. */
     fun showDetails(hostId: String, gameId: String) {
@@ -180,7 +192,11 @@ fun NebulaApp(container: AppContainer, startOverride: String? = null, playLinks:
         container.nowPlaying.consumeResume()
         if (t.hostId !in paired.value) return@LaunchedEffect
         val current = stack.lastOrNull()
-        if (current is Route.Stream && current.hostId == t.hostId && current.gameId == t.gameId) return@LaunchedEffect
+        if (current is Route.Stream && current.hostId == t.hostId && current.gameId == t.gameId) {
+            // Still connected (kept in the background): just come back to it. Ended: start it again.
+            if (!container.stream.isActive) nav.restartStream()
+            return@LaunchedEffect
+        }
         val mode = t.mode ?: kotlinx.coroutines.withTimeoutOrNull(5_000) {
             container.library.observeGames(t.hostId).first().firstOrNull { it.id == t.gameId }?.let { container.resolvePlayMode(it).first() }
         } ?: container.prefs.streamSettings.first().defaultMode
@@ -291,6 +307,10 @@ private fun debugStart(spec: String?): Route? {
         "gamesettings" -> Route.Details(host, arg ?: "gta5").also { DebugStart.openGameSettingsFor = arg ?: "gta5" }
         "stream" -> Route.Stream(host, arg ?: "gta5", DisplayMode.VIRTUAL)
         "mirror" -> Route.Stream(host, arg ?: "gta5", DisplayMode.MIRROR)
+        "streamfail" -> Route.Stream(host, arg ?: "gta5", DisplayMode.VIRTUAL).also {
+            io.github.f_e_n_y_x.nebula.data.demo.DemoHost.failNextStream =
+                "This session was started by another device. End it on that device or the PC. (Error code: 470)"
+        }
         "settings" -> Route.Settings(arg)
         "controls" -> if (arg == null) Route.ControlsEditor() else Route.ControlsEditor(host, arg)
         else -> null

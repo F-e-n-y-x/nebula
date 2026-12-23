@@ -46,13 +46,16 @@ class MainActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         val container = container
-        // Not again when the activity is recreated with the same intent.
-        if (savedInstanceState == null) handleResume(intent)
+        // Not again when the activity is recreated with the same intent, nor when Android relaunched
+        // us right after a crash: the system keeps the old launch intent, so a play link would start
+        // the stream that just crashed again (seen on the TV: crash, relaunch, crash).
+        val fresh = savedInstanceState == null && !relaunchedAfterCrash()
+        if (fresh) handleResume(intent)
         val start = intent?.getStringExtra("start")
         takeDemoTextField(intent)
         io.github.f_e_n_y_x.nebula.controls.ui.LayoutInbox.offer(intent)
-        // A recreated activity already handled its launch link.
-        if (savedInstanceState == null) takePlayLink(intent)
+        if (fresh) takePlayLink(intent)
+        forgetLaunchIntent()
         setContent {
             NebulaTheme { NebulaApp(container, start, playLinks) }
         }
@@ -66,6 +69,21 @@ class MainActivity : ComponentActivity() {
         handleResume(intent)
         takePlayLink(intent)
         takeDemoTextField(intent)
+        forgetLaunchIntent()
+    }
+
+    /** Handled: nothing later in this activity may act on the same link again. */
+    private fun forgetLaunchIntent() {
+        intent = Intent(this, MainActivity::class.java).setAction(Intent.ACTION_MAIN)
+    }
+
+    private fun relaunchedAfterCrash(): Boolean {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) return false
+        val last = runCatching {
+            getSystemService(android.app.ActivityManager::class.java).getHistoricalProcessExitReasons(packageName, 0, 1).firstOrNull()
+        }.getOrNull() ?: return false
+        return isCrashRelaunch(last.reason, last.timestamp, System.currentTimeMillis())
+            .also { if (it) android.util.Log.w("Nebula", "Relaunched right after a crash; not replaying the launch link") }
     }
 
     /** QA on the demo build: `--es demo_text_field open|password|multiline|close`. Ignored elsewhere. */
@@ -133,6 +151,19 @@ class MainActivity : ComponentActivity() {
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean =
         streamInput?.onMotion(event) == true || super.dispatchGenericMotionEvent(event)
 }
+
+/**
+ * True when the previous process died of a crash (or ANR) within [CRASH_RELAUNCH_MS] of [nowMs]:
+ * this launch is Android restoring the task, not the user tapping something.
+ */
+internal fun isCrashRelaunch(exitReason: Int, exitedAtMs: Long, nowMs: Long): Boolean =
+    exitReason in CRASH_REASONS && nowMs - exitedAtMs in 0..CRASH_RELAUNCH_MS
+
+@android.annotation.SuppressLint("InlinedApi")
+private val CRASH_REASONS = setOf(
+    android.app.ApplicationExitInfo.REASON_CRASH, android.app.ApplicationExitInfo.REASON_CRASH_NATIVE, android.app.ApplicationExitInfo.REASON_ANR,
+)
+private const val CRASH_RELAUNCH_MS = 15_000L
 
 /** Link hosts [MainActivity] passes to the play-link handler; `nebula://layout` goes to LayoutInbox. */
 private val QUICK_LINK_HOSTS = setOf("play", "resume")

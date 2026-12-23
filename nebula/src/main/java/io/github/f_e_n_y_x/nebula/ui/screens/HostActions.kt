@@ -91,6 +91,20 @@ fun HostActionToasts(vm: HostActionsViewModel) {
     LaunchedEffect(vm) { vm.messages.collect { android.widget.Toast.makeText(ctx, it, android.widget.Toast.LENGTH_LONG).show() } }
 }
 
+/** "Quit <running game> and start <gameName>?" while [vm] waits on it before Play. */
+@Composable
+fun SwitchGameDialog(vm: io.github.f_e_n_y_x.nebula.ui.HostActionsViewModel, gameName: String?) {
+    val other by vm.switchFrom.collectAsStateWithLifecycle()
+    val np = other ?: return
+    io.github.f_e_n_y_x.nebula.ui.components.NebulaConfirmDialog(
+        title = "Quit ${np.gameName}?",
+        text = "${np.gameName} is running on ${np.hostName}. Starting ${gameName ?: "this game"} closes it, and unsaved progress is lost.",
+        confirm = "Quit and start",
+        onConfirm = { vm.confirmSwitch(true) },
+        onDismiss = { vm.confirmSwitch(false) },
+    )
+}
+
 /**
  * Full-screen progress while a sleeping PC wakes up: "Waking atom…", the seconds so far, then the
  * game launches by itself. Timeout and failure explain what to check. Back or Cancel stops waiting.

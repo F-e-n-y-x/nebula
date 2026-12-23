@@ -113,7 +113,7 @@ fun TvDetailsScreen(container: AppContainer, nav: Navigator, hostId: String, gam
     HostActionToasts(hostVm)
     LaunchedEffect(host?.status) { hostVm.loadCommands(force = true) }
     // A sleeping PC is woken first; the game launches once it answers.
-    val play: (DisplayMode) -> Unit = { m -> vm.remember(m); hostVm.playWhenAwake { nav.push(Route.Stream(hostId, game.id, m)) } }
+    val play: (DisplayMode) -> Unit = { m -> vm.remember(m); hostVm.play(game.id) { nav.push(Route.Stream(hostId, game.id, m)) } }
     val games = remember(vm) { vm.ui.map { listOfNotNull(it.game) } }
     var viewing by remember { mutableStateOf<Int?>(null) }
     val shots = ui.details?.screenshots.orEmpty().takeIf { ui.options.showDetails }.orEmpty()
@@ -198,6 +198,7 @@ fun TvDetailsScreen(container: AppContainer, nav: Navigator, hostId: String, gam
         }
         viewing?.let { start -> ScreenshotViewer(shots, start) { viewing = null } }
         WakeOverlay(host?.name ?: "your PC", game.name, wake, onCancel = hostVm::cancelWake, onRetry = hostVm::retryWake)
+        io.github.f_e_n_y_x.nebula.ui.screens.SwitchGameDialog(hostVm, game.name)
         if (showCommands) HostCommandsDialog(host?.name ?: "your PC", game.name, hostVm, onDismiss = { showCommands = false })
         if (showGameSettings) {
             io.github.f_e_n_y_x.nebula.ui.screens.GameSettingsDialog(container, hostId, gameId, game.name, onDismiss = { showGameSettings = false; vm.reloadHostProfile() })

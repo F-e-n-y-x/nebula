@@ -311,3 +311,9 @@ object NowPlayingTracker {
     fun nextPollMs(s: NowPlayingState, nowMs: Long, normalMs: Long): Long =
         if (s.quitAtMs > 0 && nowMs - s.quitAtMs < FAST_POLL_WINDOW_MS) FAST_POLL_MS else normalMs
 }
+
+/**
+ * Starting a game on a PC that runs a different one quits that one (unsaved progress is lost), so
+ * Play asks first. The game Play would quit, or null when nothing else runs.
+ */
+fun gameToQuitBeforePlaying(running: NowPlaying?, gameId: String): NowPlaying? = running?.takeIf { it.gameId != gameId }

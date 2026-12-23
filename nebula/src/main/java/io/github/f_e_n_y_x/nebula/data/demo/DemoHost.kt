@@ -331,6 +331,12 @@ class DemoHost(private val context: Context) {
             this@DemoHost.link.value = StreamLink(micEnabled = true)
             bitrateKbps.value = settings.bitrateKbps
             delay(1_200)
+            failNextStream?.let { why ->
+                failNextStream = null
+                delay(5_000) // long enough to see the Starting steps
+                emit(StreamState.Failed(why))
+                return@flow
+            }
             this@DemoHost.link.value = StreamLink(micEnabled = true, micSupported = true, clipboard = ClipboardMode.SYNCING)
             var t = 0
             while (true) {
@@ -451,6 +457,8 @@ class DemoHost(private val context: Context) {
 
     companion object {
         const val HOST_ID = "demo-atom"
+        /** Debug QA (`--es start streamfail`): the next demo stream fails with this host message. */
+        @Volatile var failNextStream: String? = null
         private const val WAKE_DELAY_MS = 7_000L
     }
 }
