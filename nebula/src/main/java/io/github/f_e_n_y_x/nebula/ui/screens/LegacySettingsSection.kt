@@ -165,7 +165,7 @@ private fun PickRow(spec: SettingSpec, k: SettingKind.Pick, prefs: LegacyPrefs, 
     val ctx = LocalContext.current
     // Resolution also offers this screen's sizes (Native, 90% … 50%), like the live picker.
     val choices = if (spec.key == "list_resolution") remember(current) {
-        val (w, h) = deviceResolution(ctx)
+        val (w, h) = streamResolution(ctx)
         io.github.f_e_n_y_x.nebula.domain.ResolutionOptions.settingsChoices(
             io.github.f_e_n_y_x.nebula.domain.model.Resolution(w, h),
             k.choices.mapNotNull { c -> c.value?.let { it to (c.label ?: it) } },

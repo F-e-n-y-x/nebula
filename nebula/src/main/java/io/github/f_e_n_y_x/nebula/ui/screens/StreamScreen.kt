@@ -456,6 +456,18 @@ fun StreamScreen(container: AppContainer, nav: Navigator, hostId: String, gameId
 
     if (container.isDemo) LaunchedEffect(Unit) { vm.attach(StreamTarget.None) }
 
+    // Turning the phone around moves the camera to the other side without a configuration change.
+    val shape by androidx.compose.runtime.produceState(screenShape(ctx), ctx) {
+        val dm = ctx.getSystemService(android.content.Context.DISPLAY_SERVICE) as android.hardware.display.DisplayManager
+        val l = object : android.hardware.display.DisplayManager.DisplayListener {
+            override fun onDisplayAdded(id: Int) = Unit
+            override fun onDisplayRemoved(id: Int) = Unit
+            override fun onDisplayChanged(id: Int) { value = screenShape(ctx) }
+        }
+        dm.registerDisplayListener(l, android.os.Handler(android.os.Looper.getMainLooper()))
+        value = screenShape(ctx)
+        awaitDispose { dm.unregisterDisplayListener(l) }
+    }
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
         val density = LocalDensity.current
         val cw = with(density) { maxWidth.toPx() }
@@ -466,7 +478,7 @@ fun StreamScreen(container: AppContainer, nav: Navigator, hostId: String, gameId
         LaunchedEffect(vh > vw) { zoom = 1f; panX = 0f; panY = 0f }
         // Virtual display already matches this screen: show it pixel for pixel unless told otherwise.
         val scale = if (mode == DisplayMode.VIRTUAL && !ui.scaleVirtual) ScaleMode.FIT else ui.scaleMode
-        val base = videoRect(scale, cw, ch, vw, vh, ui.position, ui.offsetX, ui.offsetY)
+        val base = videoRectOn(shape, ui.edges, scale, cw, ch, vw, vh, ui.position, ui.offsetX, ui.offsetY)
         val framed = zoomed(base, zoom, panX, panY, cw, ch)
         // This device's keyboard over a focused PC text field: lift the picture so the line being
         // typed on stays in view (the touch mapping moves with it).

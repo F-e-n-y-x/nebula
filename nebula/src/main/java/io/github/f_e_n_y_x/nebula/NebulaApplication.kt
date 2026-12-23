@@ -29,6 +29,9 @@ import io.github.f_e_n_y_x.nebula.domain.PreferencesRepository
 import io.github.f_e_n_y_x.nebula.domain.ResolvePlayModeUseCase
 import io.github.f_e_n_y_x.nebula.domain.StreamRepository
 import io.github.f_e_n_y_x.nebula.ui.screens.deviceResolution
+import io.github.f_e_n_y_x.nebula.ui.screens.screenEdges
+import io.github.f_e_n_y_x.nebula.ui.screens.screenShape
+import io.github.f_e_n_y_x.nebula.ui.screens.streamResolution
 import io.github.f_e_n_y_x.nebula.ui.screens.deviceMaxFps
 import io.github.fenyx.nebula.engine.NebulaEngine
 
@@ -47,11 +50,14 @@ class AppContainer(context: Context) {
     val engine: NebulaEngine? = if (isDemo) null else NebulaEngine.create(context)
 
     private val local = PreferencesStore(context)
-    private val screen = { deviceResolution(context) }
+    private val screen = { streamResolution(context) }
     private val display = { deviceResolution(context).let { (w, h) -> Triple(w, h, deviceMaxFps(context)) } }
 
-    /** This device's panel size in landscape: what "match this device" streams at. */
+    /** What "match this device" streams at, in landscape (see [streamResolution]). */
     fun deviceResolution(): Pair<Int, Int> = screen()
+
+    /** [saved], or this screen's present size when it was saved as "this screen". */
+    fun adaptToScreen(saved: io.github.f_e_n_y_x.nebula.domain.model.Resolution) = io.github.f_e_n_y_x.nebula.domain.ScreenShape.adapt(saved, screenShape(app), screenEdges(app))
 
     /** Which way up the device is held right now. */
     fun deviceOrientation(): Orientation =

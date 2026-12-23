@@ -393,7 +393,8 @@ class StreamViewModel(private val c: AppContainer, val hostId: String, val gameI
             val effective = io.github.f_e_n_y_x.nebula.domain.GamePresets.effective(
                 base, c.prefs.videoModeFor(hostId, gameId).first(), preset, c.deviceResolution(),
             )
-            val initial = Portrait.startMode(effective.videoMode, base.portraitStreaming, c.deviceOrientation())
+            val wanted = effective.videoMode.let { m -> c.adaptToScreen(m.resolution).let { m.copy(width = it.width, height = it.height) } }
+            val initial = Portrait.startMode(wanted, base.portraitStreaming, c.deviceOrientation())
             _startMode.value = initial
             val settings = effective.applyTo(base).copy(resolution = initial.resolution, fps = initial.fps)
             // Frame generation and the upscaler are read from Settings when the stream starts.

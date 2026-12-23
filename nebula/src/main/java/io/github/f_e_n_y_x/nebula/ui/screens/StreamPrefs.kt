@@ -1,6 +1,8 @@
 package io.github.f_e_n_y_x.nebula.ui.screens
 
 import io.github.f_e_n_y_x.nebula.data.engine.GamepadConfig
+import io.github.f_e_n_y_x.nebula.domain.ScreenEdges
+import io.github.f_e_n_y_x.nebula.domain.ScreenShape
 import io.github.f_e_n_y_x.nebula.input.TouchConfig
 import io.github.f_e_n_y_x.nebula.input.TouchMode
 import io.github.f_e_n_y_x.nebula.input.VideoRect
@@ -17,6 +19,8 @@ enum class KeyboardKind(val id: String, val label: String) { PC("pc", "PC keyboa
 data class StreamUiPrefs(
     val scaleMode: ScaleMode,
     val scaleVirtual: Boolean,
+    /** Keep the picture clear of the camera and the rounded corners. */
+    val edges: ScreenEdges,
     val position: String,
     val offsetX: Int,
     val offsetY: Int,
@@ -82,6 +86,7 @@ data class StreamUiPrefs(
             return StreamUiPrefs(
                 scaleMode = scaleModeOf(p),
                 scaleVirtual = b(SCALE_VIRTUAL_KEY, false),
+                edges = ScreenEdges.read(all),
                 position = s("list_screen_position", "center"),
                 offsetX = i("seekbar_screen_offset_x", 0),
                 offsetY = i("seekbar_screen_offset_y", 0),
@@ -158,6 +163,19 @@ fun videoRect(mode: ScaleMode, cw: Float, ch: Float, vw: Float, vh: Float, posit
     val left = (freeX * ax + freeX * offsetX / 100f * (if (ax == 1f) -1f else 1f)).coerceIn(0f, freeX)
     val top = (freeY * ay + freeY * offsetY / 100f * (if (ay == 1f) -1f else 1f)).coerceIn(0f, freeY)
     return VideoRect(left, top, w, h)
+}
+
+/**
+ * [videoRect] on a screen with a camera or rounded corners: a picture they would cover moves into
+ * the clear part. Fill keeps filling, and a window that isn't the whole screen ignores them.
+ */
+fun videoRectOn(shape: ScreenShape, edges: ScreenEdges, mode: ScaleMode, cw: Float, ch: Float, vw: Float, vh: Float, position: String, offsetX: Int, offsetY: Int): VideoRect {
+    val whole = videoRect(mode, cw, ch, vw, vh, position, offsetX, offsetY)
+    val fullScreen = kotlin.math.abs(cw - shape.width) < 2f && kotlin.math.abs(ch - shape.height) < 2f
+    if (!fullScreen || mode == ScaleMode.FILL || shape.clear(edges, whole.left, whole.top, whole.left + whole.width, whole.top + whole.height)) return whole
+    val i = shape.insets(edges)
+    val r = videoRect(mode, cw - i.left - i.right, ch - i.top - i.bottom, vw, vh, position, offsetX, offsetY)
+    return r.copy(left = r.left + i.left, top = r.top + i.top)
 }
 
 /** Local zoom (pinch) applied on top of [base]: [zoom] ≥ 1 around the view, shifted by [panX]/[panY]. */

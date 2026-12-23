@@ -82,6 +82,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.f_e_n_y_x.nebula.AppContainer
 import io.github.f_e_n_y_x.nebula.BuildConfig
+import io.github.f_e_n_y_x.nebula.domain.ScreenEdges
 import io.github.f_e_n_y_x.nebula.domain.PortraitStreaming
 import io.github.f_e_n_y_x.nebula.domain.model.DisplayMode
 import io.github.f_e_n_y_x.nebula.domain.model.Resolution
@@ -433,7 +434,21 @@ private fun ScalingSection() {
     val prefs = remember { LegacyPrefs(ctx) }
     var mode by remember { mutableStateOf(scaleModeOf(prefs)) }
     var virtualToo by remember { mutableStateOf(prefs.prefs.getBoolean(SCALE_VIRTUAL_KEY, false)) }
+    val shape = remember { screenShape(ctx) }
+    var edges by remember { mutableStateOf(screenEdges(ctx)) }
     Column(Modifier.widthIn(max = s.dp(720)), verticalArrangement = Arrangement.spacedBy(s.dp(14))) {
+        if (shape.hasCamera) ToggleRow(
+            "Avoid the camera", "The game sits beside the camera instead of under it, with black there.",
+            edges.avoidCamera,
+        ) { edges = edges.copy(avoidCamera = it); prefs.put(ScreenEdges.CAMERA_KEY, it) }
+        if (shape.hasCorners) ToggleRow(
+            "Avoid rounded corners", "Makes the game slightly smaller so the corners don't cut anything off.",
+            edges.avoidCorners,
+        ) { edges = edges.copy(avoidCorners = it); prefs.put(ScreenEdges.CORNERS_KEY, it) }
+        if (edges != ScreenEdges.Full) {
+            val size = shape.size(edges).let { "${maxOf(it.width, it.height)}×${minOf(it.width, it.height)}" }
+            Text("From the next stream, Virtual display uses $size on this screen: sharp, not stretched.", style = Nebula.type.label, color = NebulaColors.textMuted)
+        }
         Setting("Video scaling", "Fit shows the whole picture, Fill zooms and crops the edges, Stretch fills the screen and distorts.") {
             Segmented(listOf("Fit" to ScaleMode.FIT, "Fill (zoom)" to ScaleMode.FILL, "Stretch" to ScaleMode.STRETCH), mode) { m ->
                 mode = m
@@ -453,7 +468,7 @@ private fun ScalingSection() {
 private fun StreamSection(st: StreamSettings, update: ((StreamSettings) -> StreamSettings) -> Unit) {
     val s = Nebula.scale
     val ctx = LocalContext.current
-    val (dw, dh) = remember { deviceResolution(ctx) }
+    val (dw, dh) = remember { streamResolution(ctx) }
     var editCustom by remember { mutableStateOf(false) }
     // This screen's scaled sizes (90% … 50%, exact aspect), the same steps the live picker offers.
     val screenSteps = remember(dw, dh) {

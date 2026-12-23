@@ -180,14 +180,14 @@ internal fun ResolutionPicker(ui: LiveResolutionUi, onDismiss: () -> Unit, onApp
     val form = Nebula.form
     val ctx = LocalContext.current
     val current = ui.current ?: return
-    val device = remember { deviceResolution(ctx).let { (w, h) -> Resolution(w, h) } }
+    val device = remember { streamResolution(ctx).let { (w, h) -> Resolution(w, h) } }
     val displayHz = remember { displayRefreshHz(ctx) }
     val showLow = remember { LegacyPrefs(ctx).prefs.getBoolean("checkbox_show_low_resolution_presets", false) }
     var customVersion by remember { mutableIntStateOf(0) }
     // "For this screen": this display's own size and scaled copies, in the orientation it has now.
     val config = androidx.compose.ui.platform.LocalConfiguration.current
     val screen = remember(config.orientation, config.screenWidthDp, config.screenHeightDp) {
-        screenResolution(ctx).let { (w, h) -> Resolution(w, h) }
+        screenShape(ctx).size(screenEdges(ctx))
     }
     val screenSizes = remember(screen) { ResolutionOptions.forScreen(screen) }
     val sizes = remember(customVersion, screenSizes) {
