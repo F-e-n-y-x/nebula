@@ -39,7 +39,7 @@ with the whole Moonlight V+ streaming engine underneath, and works best with
 **Library**
 - 🎮 **Console-style launcher** — game art, logos and details fetched by the host; each game has
   **Play on Virtual display** and **Play on desktop (Mirror)**.
-- 🏠 **Home styles** — Spotlight, Shelf or Auto, a **TV home** built for the remote, and a **tablet
+- 🏠 **Home styles** — Spotlight or Shelf, a **TV home** built for the remote, and a **tablet
   split view** (library left, game right).
 - ▶️ **Now playing** — Resume or Quit the game running on the PC; a notification if you leave it running.
 - ⚡ **Quick resume** — Quick Settings tile, home-screen widget and launcher shortcut that wake the PC

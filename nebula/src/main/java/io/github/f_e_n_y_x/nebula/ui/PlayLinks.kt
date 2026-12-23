@@ -177,7 +177,7 @@ private enum class Outcome { UP, ENDED, RETRY, CANCEL }
 
 /**
  * Debug QA hooks in the `start` extra, stripped before the screen spec:
- * `style:<auto|spotlight|shelf>:<spec>` sets the home style, `seed:<spec>` records three demo games
+ * `style:<spotlight|shelf>:<spec>` sets the home style, `seed:<spec>` records three demo games
  * as recently streamed (widget, tile, shortcuts, Continue rows), `pinwidget:<spec>` asks the launcher
  * to pin the recent-games widget, `link:<url>` sends a play link.
  */

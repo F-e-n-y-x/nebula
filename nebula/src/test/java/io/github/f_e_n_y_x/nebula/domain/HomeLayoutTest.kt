@@ -6,27 +6,9 @@ import org.junit.Test
 class HomeLayoutTest {
     private fun layout(style: HomeStyle, tv: Boolean = false, landscape: Boolean = false) = ResolveHomeLayout(style, tv, landscape)
 
-    @Test fun autoIsSpotlightOnTv() {
-        assertEquals(HomeLayout.TV_SPOTLIGHT, layout(HomeStyle.AUTO, tv = true, landscape = true))
-        // A TV that reports portrait (rotated panels, some emulators) is still a TV.
-        assertEquals(HomeLayout.TV_SPOTLIGHT, layout(HomeStyle.AUTO, tv = true, landscape = false))
-    }
-
-    @Test fun autoIsSpotlightInLandscape() {
-        assertEquals(HomeLayout.SPOTLIGHT_WIDE, layout(HomeStyle.AUTO, landscape = true))
-    }
-
-    @Test fun autoIsShelfWhenUpright() {
-        assertEquals(HomeLayout.SHELF_PORTRAIT, layout(HomeStyle.AUTO, landscape = false))
-    }
-
-    @Test fun autoStyleMatchesTheSettingHelp() {
-        assertEquals(HomeStyle.SPOTLIGHT, ResolveHomeLayout.autoStyle(isTv = true, isLandscape = false))
-        assertEquals(HomeStyle.SPOTLIGHT, ResolveHomeLayout.autoStyle(isTv = false, isLandscape = true))
-        assertEquals(HomeStyle.SHELF, ResolveHomeLayout.autoStyle(isTv = false, isLandscape = false))
-    }
-
     @Test fun explicitSpotlightFollowsTheFormFactor() {
+        assertEquals(HomeLayout.TV_SPOTLIGHT, layout(HomeStyle.SPOTLIGHT, tv = true, landscape = true))
+        // A TV that reports portrait (rotated panels, some emulators) is still a TV.
         assertEquals(HomeLayout.TV_SPOTLIGHT, layout(HomeStyle.SPOTLIGHT, tv = true))
         assertEquals(HomeLayout.SPOTLIGHT_WIDE, layout(HomeStyle.SPOTLIGHT, landscape = true))
         assertEquals(HomeLayout.SPOTLIGHT_PORTRAIT, layout(HomeStyle.SPOTLIGHT, landscape = false))

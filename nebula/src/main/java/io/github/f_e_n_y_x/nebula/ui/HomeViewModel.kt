@@ -113,6 +113,6 @@ class HomeViewModel(private val c: AppContainer, val hostId: String) : ViewModel
 
 /** The home style setting, for Settings → Library. */
 class HomeStyleViewModel(private val c: AppContainer) : ViewModel() {
-    val style: StateFlow<HomeStyle> = c.launcher.homeStyle.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeStyle.AUTO)
+    val style: StateFlow<HomeStyle> = c.launcher.homeStyle.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeStyle.SPOTLIGHT)
     fun set(style: HomeStyle) = viewModelScope.launch { c.launcher.setHomeStyle(style) }
 }
