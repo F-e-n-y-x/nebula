@@ -103,7 +103,8 @@ Frame generation needs a Vulkan 1.1 GPU and your own copy of `Lossless.dll` from
 ## Build
 
 ```sh
-git submodule update --init --recursive
+# PancakeTAS/dxbc no longer exists on GitHub; GameNative/dxbc has the same commit.
+git -c url.https://github.com/GameNative/dxbc.insteadOf=https://github.com/PancakeTAS/dxbc submodule update --init --recursive
 ./gradlew :nebula:assembleDebug
 ```
 

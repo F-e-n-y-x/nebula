@@ -31,6 +31,10 @@ jobs:
       AUDIO_HAPTICS_SDK_REF: b3f97c3bb7500ea7b1985aea568e5c7b40308d3b # post-v0.5.14 capability-aware Android renderer
       AUDIO_HAPTICS_SDK_DIR: ${{ github.workspace }}/.deps/moonlight-audio-haptics
     steps:
+      # PancakeTAS/dxbc no longer exists on GitHub; GameNative/dxbc has the same commit.
+      - name: Fetch dxbc from its mirror
+        run: git config --global url.https://github.com/GameNative/dxbc.insteadOf https://github.com/PancakeTAS/dxbc
+
       - name: Checkout
         uses: actions/checkout@v4
         with:
