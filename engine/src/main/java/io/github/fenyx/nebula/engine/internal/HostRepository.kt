@@ -4,6 +4,10 @@ import com.limelight.LimeLog
 import com.limelight.nvstream.http.ComputerDetails
 import com.limelight.nvstream.http.NvApp
 import com.limelight.nvstream.http.PairingManager.PairState
+import io.github.fenyx.nebula.engine.AddressCheck
+import io.github.fenyx.nebula.engine.AddressEdit
+import io.github.fenyx.nebula.engine.AddressKind
+import io.github.fenyx.nebula.engine.AddressNetwork
 import io.github.fenyx.nebula.engine.AppDetails
 import io.github.fenyx.nebula.engine.ArtKind
 import io.github.fenyx.nebula.engine.Host
@@ -12,6 +16,7 @@ import io.github.fenyx.nebula.engine.HostAppProfile
 import io.github.fenyx.nebula.engine.HostCommandList
 import io.github.fenyx.nebula.engine.HostRefusedException
 import io.github.fenyx.nebula.engine.NovaCapabilities
+import io.github.fenyx.nebula.engine.OtherHostException
 import io.github.fenyx.nebula.engine.PairingFailure
 import io.github.fenyx.nebula.engine.PairingState
 import io.github.fenyx.nebula.engine.RemovedHost
@@ -49,6 +54,7 @@ import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.net.UnknownHostException
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Host list, polling, pairing and app/art loading, independent of Android so it can be tested
@@ -95,12 +101,20 @@ class HostRepository(
 
     private var pollJob: Job? = null
 
+    /** Numbers polls by when they started, so an answer from an older one never replaces a newer. */
+    private val polls = AtomicLong()
+    /** Per host, the newest poll whose answer counts (older ones are dropped). */
+    private val newestPoll = ConcurrentHashMap<String, Long>()
+    /** When each host last answered a poll (monotonic). */
+    private val answeredAtNs = ConcurrentHashMap<String, Long>()
+
     /** Loads saved hosts; they start in [io.github.fenyx.nebula.engine.HostState.UNKNOWN]. */
     suspend fun load() = withContext(io) {
         try {
             store.all().forEach { details ->
                 val uuid = details.uuid ?: return@forEach
                 details.state = ComputerDetails.State.UNKNOWN
+                if (details.activeAddress !in details.allAddresses()) details.activeAddress = null
                 known.putIfAbsent(uuid, details)
             }
         } finally {
@@ -127,6 +141,27 @@ class HostRepository(
         pollJob = null
     }
 
+    /** The device moved to another network: answers on their way came over the old one, so ask again now. */
+    @Synchronized
+    fun onNetworkChanged() {
+        known.keys.forEach(::dropPollsInFlight)
+        answeredAtNs.clear()
+        if (pollJob?.isActive == true) {
+            stopPolling()
+            startPolling()
+        }
+    }
+
+    private fun dropPollsInFlight(hostId: String) {
+        newestPoll[hostId] = polls.incrementAndGet()
+    }
+
+    /** [refresh]es [hostId] unless it answered in the last [maxAgeMs], so a stream starts on the address that works now. */
+    suspend fun freshen(hostId: String, maxAgeMs: Long = FRESH_MS) {
+        val at = answeredAtNs[hostId]
+        if (at == null || System.nanoTime() - at > maxAgeMs * 1_000_000) refresh(hostId)
+    }
+
     fun details(hostId: String): ComputerDetails? = known[hostId]
 
     fun pairName(hostId: String): String = store.pairName(hostId)
@@ -140,18 +175,24 @@ class HostRepository(
     suspend fun refresh(hostId: String): Host? = withContext(io) {
         val details = known[hostId] ?: return@withContext null
         if (hostId in pairing) return@withContext currentHost(hostId)
+        val turn = polls.incrementAndGet()
         val fresh = backend.poll(details)
-        synchronized(details) {
+        val counts = synchronized(details) {
+            if (turn < (newestPoll[hostId] ?: 0)) return@synchronized false
+            newestPoll[hostId] = turn
             if (fresh == null) {
                 details.state = ComputerDetails.State.OFFLINE
+                if (details.activeAddress !in details.allAddresses()) details.activeAddress = null
             } else {
-                // Keep the pinned cert: serverinfo over HTTP doesn't carry it.
-                val cert = details.serverCert
-                details.update(fresh)
-                details.state = ComputerDetails.State.ONLINE
-                if (details.serverCert == null) details.serverCert = cert
+                val before = details.saved()
+                details.learnFrom(fresh)
+                answeredAtNs[hostId] = System.nanoTime()
+                // Not a host that was removed meanwhile.
+                if (details.saved() != before && known[hostId] === details) store.save(details)
             }
+            true
         }
+        if (!counts) return@withContext currentHost(hostId)
         if (fresh != null) probeNova(hostId, details)
         mark(hostId, if (fresh == null) RunningMark.unknown() else RunningMark.of(synchronized(details) { details.runningGameId }))
         publish()
@@ -160,11 +201,12 @@ class HostRepository(
 
     /**
      * Adds a host by address ("host", "host:port" or "[v6]:port"). Throws [IllegalArgumentException]
-     * for unparseable input and [IOException] when nothing answers there.
+     * for unparseable input, [OtherHostException] when another PC claims to be a paired one and
+     * [IOException] when nothing answers there.
      */
     suspend fun addManually(address: String): Host = withContext(io) {
         val tuple = parseHostAddress(address) ?: throw IllegalArgumentException("Not a host address: $address")
-        val candidate = ComputerDetails().apply { manualAddress = tuple }
+        val candidate = ComputerDetails().apply { userAddresses = listOf(tuple) }
         addOrMerge(candidate, byUser = true) ?: throw IOException("No GameStream host answered at $address")
     }
 
@@ -172,6 +214,8 @@ class HostRepository(
     suspend fun addDiscovered(candidate: ComputerDetails): Host? = withContext(io) { addOrMerge(candidate, byUser = false) }
 
     private suspend fun addOrMerge(candidate: ComputerDetails, byUser: Boolean): Host? {
+        candidate.localAddress = candidate.localAddress?.canonical()
+        candidate.ipv6Address = candidate.ipv6Address?.canonical()
         val fresh = backend.poll(candidate) ?: return null
         val uuid = fresh.uuid ?: return null
         if (uuid in store.removed()) {
@@ -182,22 +226,101 @@ class HostRepository(
             store.setRemoved(uuid, false)
             removedCandidates.update { it - uuid }
         }
-        val details = known.getOrPut(uuid) { candidate }
-        synchronized(details) {
-            val cert = details.serverCert
-            if (details !== candidate) {
-                candidate.manualAddress?.let { details.manualAddress = it }
-                candidate.localAddress?.let { details.localAddress = it }
-                candidate.ipv6Address?.let { details.ipv6Address = it }
-            }
-            details.update(fresh)
-            details.state = ComputerDetails.State.ONLINE
-            if (details.serverCert == null) details.serverCert = cert
+        val details = known[uuid] ?: run {
+            candidate.learnFrom(fresh)
+            known.putIfAbsent(uuid, candidate)
         }
-        store.save(details)
-        probeNova(uuid, details)
+        if (details == null) {
+            store.save(candidate)
+            probeNova(uuid, candidate)
+            publish()
+            return currentHost(uuid)
+        }
+        // Anyone can claim a paired PC's id: only take the address once it shows the certificate.
+        val cert = details.serverCert
+        if (cert != null) {
+            val claimed = ComputerDetails().apply {
+                this.uuid = uuid
+                serverCert = cert
+                userAddresses = candidate.userAddresses
+                localAddress = candidate.localAddress
+                ipv6Address = candidate.ipv6Address
+            }
+            if (backend.poll(claimed) == null) {
+                if (byUser) throw OtherHostException("Not the ${details.name} this device is paired with")
+                return null
+            }
+        }
+        synchronized(details) {
+            details.userAddresses = (details.userAddresses + candidate.userAddresses).distinct()
+            details.removedAddresses -= candidate.userAddresses.toSet()
+            candidate.localAddress?.takeIf { it !in details.removedAddresses && isBetterOrEqual(it, details.localAddress) }?.let { details.localAddress = it }
+            candidate.ipv6Address?.takeIf { it !in details.removedAddresses }?.let { details.ipv6Address = it }
+            if (known[uuid] === details) store.save(details)
+        }
+        return refresh(uuid)
+    }
+
+    /** A PC's Docker, VPN and LAN addresses are all announced; don't trade the LAN one for a worse kind. */
+    private fun isBetterOrEqual(new: ComputerDetails.AddressTuple, old: ComputerDetails.AddressTuple?) =
+        old == null || AddressNetwork.of(new.address) <= AddressNetwork.of(old.address)
+
+    /**
+     * Takes over what the host said about itself. Its LocalIP is the address this answer came in on:
+     * worth keeping when it shows a home address we didn't know (reached through a forwarded port),
+     * but over Tailscale it would replace the home address with one we already use.
+     */
+    private fun ComputerDetails.learnFrom(fresh: ComputerDetails) {
+        val local = fresh.localAddress
+        if (local != null && (AddressNetwork.of(local.address) != AddressNetwork.HOME || local.address == fresh.activeAddress?.address)) {
+            fresh.localAddress = null
+        }
+        // Keep the pinned cert: serverinfo over HTTP doesn't carry it.
+        val cert = serverCert
+        update(fresh)
+        state = ComputerDetails.State.ONLINE
+        if (serverCert == null) serverCert = cert
+    }
+
+    /** What a poll can change that is worth saving. */
+    private fun ComputerDetails.saved(): List<Any?> = listOf(name, localAddress, remoteAddress, activeAddress, httpsPort, macAddress)
+
+    /**
+     * Adds an address ([old] null), changes [old] into [new], or removes [old] ([new] null). Both are
+     * written as in [HostAddress.text][io.github.fenyx.nebula.engine.HostAddress.text]. Works while
+     * the host is off: which address is used is decided, with the identity check, when it answers.
+     */
+    suspend fun editAddress(hostId: String, old: String?, new: String?): AddressEdit = withContext(io) {
+        val details = known[hostId] ?: return@withContext AddressEdit.UNKNOWN_HOST
+        val to = new?.let { parseHostAddress(it) ?: return@withContext AddressEdit.INVALID }
+        synchronized(details) {
+            val all = details.allAddresses()
+            val from = old?.let { t -> all.firstOrNull { it.toHostAddress(AddressKind.MANUAL).text == t } }
+            val typed = details.userAddresses
+            when {
+                to == null && from == null -> return@withContext AddressEdit.SAVED // already gone
+                to == null && all.size == 1 -> return@withContext AddressEdit.LAST_ONE
+                to != null && to != from && to in typed -> return@withContext AddressEdit.DUPLICATE
+            }
+            details.userAddresses = when {
+                to == null -> typed - from!!
+                from in typed -> typed.map { if (it == from) to else it }
+                else -> typed + to
+            }
+            details.removedAddresses = details.removedAddresses + setOfNotNull(from) - setOfNotNull(to)
+            dropPollsInFlight(hostId)
+            if (known[hostId] === details) store.save(details)
+        }
         publish()
-        return currentHost(uuid)
+        scope.launch(io) { refresh(hostId) }
+        AddressEdit.SAVED
+    }
+
+    /** Asks one of the host's addresses (as in [editAddress]) now. */
+    suspend fun checkAddress(hostId: String, address: String): AddressCheck = withContext(io) {
+        val details = known[hostId]
+        val tuple = parseHostAddress(address)
+        if (details == null || tuple == null) AddressCheck.NO_ANSWER else backend.check(details, tuple)
     }
 
     suspend fun wake(hostId: String): Boolean = withContext(io) {
@@ -318,13 +441,16 @@ class HostRepository(
     suspend fun forget(hostId: String) = withContext(io) {
         // First, so a discovery answer arriving now can't add it again.
         store.setRemoved(hostId, true)
-        val details = known.remove(hostId) ?: return@withContext
-        store.delete(details)
+        val details = known[hostId] ?: return@withContext
+        synchronized(details) {
+            known.remove(hostId)
+            store.delete(details)
+        }
         val (online, candidate) = synchronized(details) {
             (details.state == ComputerDetails.State.ONLINE) to ComputerDetails().apply {
                 localAddress = details.localAddress
                 ipv6Address = details.ipv6Address
-                manualAddress = details.manualAddress
+                userAddresses = details.userAddresses
             }
         }
         if (online) rememberRemoved(hostId, details.name, candidate)
@@ -367,7 +493,7 @@ class HostRepository(
                 emit(PairingState.Failed(PairingFailure.UNREACHABLE))
                 return@flow
             }
-            synchronized(details) { details.update(fresh) }
+            synchronized(details) { details.learnFrom(fresh) }
             if (backend.isPaired(details) && details.serverCert != null) {
                 markPaired(details, null, null)
                 emit(PairingState.Paired)
@@ -642,6 +768,8 @@ class HostRepository(
     }
 
     companion object {
+        private const val FRESH_MS = 10_000L
+
         /** The saved form of an app list (commands are left out: they need the host anyway). */
         internal fun encodeApps(apps: List<HostApp>): String = org.json.JSONArray(
             apps.map { a ->

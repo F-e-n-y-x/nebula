@@ -17,11 +17,30 @@ data class Host(
     val canWake: Boolean = false,
     /** Nova's advertised /nova/v1 features ("motion", "rumble", …); null when unknown (not Nova). */
     val novaFeatures: Set<String>? = null,
+    /** Every way to reach it, best kind of network first; Nebula uses the best one that answers. */
+    val addresses: List<PcAddress> = emptyList(),
 ) {
+    /** Where it is reached now ("192.168.1.20 · Home network"), or what there is to try. */
+    val addressLine: String get() = addresses.firstOrNull { it.inUse }?.let { "${it.text} · ${it.network.label}" }
+        ?: if (addresses.size > 1) "${addresses.size} addresses" else address
+
     /** True unless a Nova host says it lacks [feature]; other hosts are assumed capable. */
     fun supports(feature: String): Boolean = novaFeatures?.contains(feature) ?: true
     /** True only when the host lists [feature] (opt-in features stay hidden on non-Nova hosts). */
     fun advertises(feature: String): Boolean = novaFeatures?.contains(feature) == true
+}
+
+/** What kind of network an address is on, guessed from the address: a label, not a security check. */
+enum class PcNetwork(val label: String) { HOME("Home network"), TAILSCALE("Tailscale"), INTERNET("Internet") }
+
+/** One address of a PC, written the way it is typed (the port only when it isn't the usual one). */
+data class PcAddress(val text: String, val network: PcNetwork, val inUse: Boolean = false)
+
+/** Who answers at an address. */
+enum class PcAddressCheck {
+    ANSWERS, NO_ANSWER,
+    /** Another PC; Nebula never connects to it. */
+    OTHER_PC,
 }
 
 /**

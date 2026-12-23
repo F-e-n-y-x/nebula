@@ -53,6 +53,7 @@ class NebulaEngine private constructor(context: Context) {
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val identity by lazy { IdentityManager(appContext) }
+    private val connectivity by lazy { appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager }
     private val crypto by lazy { PlatformBinding.getCryptoProvider(appContext) }
 
     private val art = ArtCache(File(appContext.cacheDir, "nebula-art"))
@@ -74,6 +75,7 @@ class NebulaEngine private constructor(context: Context) {
     )
 
     private var discovery: MdnsDiscoveryAgent? = null
+    private var networkWatch: ConnectivityManager.NetworkCallback? = null
 
     /** The user's streaming settings (shared with V+). */
     val preferences = EnginePreferences(appContext)
@@ -99,6 +101,7 @@ class NebulaEngine private constructor(context: Context) {
     @Synchronized
     fun startDiscovery() {
         repository.startPolling()
+        watchNetwork()
         if (discovery != null) return
         val listener = object : MdnsDiscoveryListener {
             override fun notifyComputerAdded(computer: MdnsComputer) {
@@ -122,9 +125,38 @@ class NebulaEngine private constructor(context: Context) {
         }.also { it.startDiscovery(DISCOVERY_INTERVAL_MS) }
     }
 
+    /** Asks every host again, and looks for hosts again, when this device moves to another network or VPN. */
+    private fun watchNetwork() {
+        if (networkWatch != null || Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
+        val callback = NetworkWatch()
+        networkWatch = callback
+        connectivity.registerDefaultNetworkCallback(callback)
+    }
+
+    private inner class NetworkWatch : ConnectivityManager.NetworkCallback() {
+        private var first = true // the first call only says what we are on now
+
+        override fun onAvailable(network: android.net.Network) {
+            if (!first) scope.launch { onNetworkChanged(this@NetworkWatch) }
+            first = false
+        }
+    }
+
+    @Synchronized
+    private fun onNetworkChanged(from: NetworkWatch) {
+        if (networkWatch !== from) return // stopped meanwhile
+        LimeLog.info("Network changed: looking for PCs again")
+        repository.onNetworkChanged()
+        discovery?.stopDiscovery()
+        discovery = null
+        startDiscovery()
+    }
+
     /** Stops mDNS and polling. Call from onStop(). */
     @Synchronized
     fun stopDiscovery() {
+        networkWatch?.let(connectivity::unregisterNetworkCallback)
+        networkWatch = null
         discovery?.stopDiscovery()
         discovery = null
         repository.stopPolling()
@@ -135,6 +167,15 @@ class NebulaEngine private constructor(context: Context) {
      * malformed input and IOException when no host answers.
      */
     suspend fun addHostManually(address: String): Host = repository.addManually(address)
+
+    /** Adds ([old] null), changes, or removes ([new] null) one of a host's addresses, written as [HostAddress.text]. */
+    suspend fun editAddress(hostId: String, old: String?, new: String?): AddressEdit = repository.editAddress(hostId, old, new)
+
+    /** Asks one of a host's addresses now, checking that it is that host. */
+    suspend fun checkAddress(hostId: String, address: String): AddressCheck = repository.checkAddress(hostId, address)
+
+    /** Finds the best address again unless the host answered moments ago; call before starting a stream. */
+    suspend fun freshen(hostId: String) = repository.freshen(hostId)
 
     /** Polls a host now; null if the id is unknown. */
     suspend fun refresh(hostId: String): Host? = repository.refresh(hostId)
@@ -219,6 +260,7 @@ class NebulaEngine private constructor(context: Context) {
      */
     suspend fun testConnection(hostId: String, display: DisplaySpec, onProgress: (Float) -> Unit = {}): ConnectionTestResult =
         withContext(Dispatchers.IO) {
+            repository.freshen(hostId)
             val host = repository.details(hostId) ?: throw ConnectionTestException(ConnectionTestFailure.FAILED)
             val address = host.activeAddress ?: throw ConnectionTestException(ConnectionTestFailure.OFFLINE)
             val cert = host.serverCert ?: throw ConnectionTestException(ConnectionTestFailure.NOT_PAIRED)

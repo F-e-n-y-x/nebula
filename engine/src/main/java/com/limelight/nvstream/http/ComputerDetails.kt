@@ -46,7 +46,14 @@ class ComputerDetails {
     var name: String? = null
     var localAddress: AddressTuple? = null
     var remoteAddress: AddressTuple? = null
-    var manualAddress: AddressTuple? = null
+    /** Addresses the user typed, in their order. Nothing learned automatically changes them. */
+    var userAddresses: List<AddressTuple> = emptyList()
+    /** Addresses the user took out: found automatically again, they stay unused. */
+    var removedAddresses: Set<AddressTuple> = emptySet()
+    /** The first typed address; setting it replaces them all (callers that know only one). */
+    var manualAddress: AddressTuple?
+        get() = userAddresses.firstOrNull()
+        set(value) { userAddresses = listOfNotNull(value) }
     var ipv6Address: AddressTuple? = null
     var macAddress: String? = null
     var serverCert: X509Certificate? = null
@@ -99,10 +106,14 @@ class ComputerDetails {
         if (details.remoteAddress != null) {
             this.remoteAddress = details.remoteAddress
         } else if (this.remoteAddress != null && details.externalPort != 0) {
-            this.remoteAddress?.port = details.externalPort
+            // A new tuple: the old one may also be in use as another address.
+            this.remoteAddress = AddressTuple(this.remoteAddress!!.address, details.externalPort)
         }
-        if (details.manualAddress != null) {
-            this.manualAddress = details.manualAddress
+        if (details.userAddresses.isNotEmpty()) {
+            this.userAddresses = details.userAddresses
+        }
+        if (details.removedAddresses.isNotEmpty()) {
+            this.removedAddresses = details.removedAddresses
         }
         if (details.ipv6Address != null && !this.ipv6Disabled) {
             this.ipv6Address = details.ipv6Address
@@ -131,6 +142,11 @@ class ComputerDetails {
 
         this.availableAddresses = ArrayList(details.availableAddresses)
     }
+
+    /** Every address to try: the typed ones, then those learned from the PC and the network. */
+    fun allAddresses(): List<AddressTuple> =
+        (userAddresses + listOfNotNull(localAddress, remoteAddress, ipv6Address.takeUnless { ipv6Disabled }))
+            .distinct().filter { it !in removedAddresses }
 
     fun addAvailableAddress(address: AddressTuple?) {
         if (address == null) return
@@ -242,7 +258,7 @@ class ComputerDetails {
         str.append("Local Address: ").append(localAddress).append("\n")
         str.append("Remote Address: ").append(remoteAddress).append("\n")
         str.append("IPv6 Address: ").append(if (ipv6Disabled) "Disabled" else ipv6Address).append("\n")
-        str.append("Manual Address: ").append(manualAddress).append("\n")
+        str.append("Manual Addresses: ").append(userAddresses).append("\n")
         str.append("MAC Address: ").append(macAddress).append("\n")
         str.append("Pair State: ").append(pairState).append("\n")
         str.append("Running Game ID: ").append(runningGameId).append("\n")

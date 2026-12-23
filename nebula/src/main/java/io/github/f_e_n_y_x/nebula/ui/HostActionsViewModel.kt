@@ -10,6 +10,7 @@ import io.github.f_e_n_y_x.nebula.domain.WakeState
 import io.github.f_e_n_y_x.nebula.domain.model.Host
 import io.github.f_e_n_y_x.nebula.domain.model.HostCommand
 import io.github.f_e_n_y_x.nebula.domain.model.HostCommands
+import io.github.f_e_n_y_x.nebula.domain.model.PcAddressCheck
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,6 +20,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
@@ -144,6 +146,25 @@ class HostActionsViewModel(private val c: AppContainer, val hostId: String, priv
         wakeJob = null
         pendingPlay = null
         _wake.value = null
+    }
+
+    private val _addressChecks = MutableStateFlow<Map<String, PcAddressCheck>>(emptyMap())
+    /** Who answers at each address; one that isn't in here yet is still being asked. */
+    val addressChecks = _addressChecks.asStateFlow()
+    private var checkJob: Job? = null
+
+    /** Asks every address in [texts] at once (while the Addresses dialog is open). */
+    fun checkAddresses(texts: List<String>) {
+        checkJob?.cancel()
+        _addressChecks.value = emptyMap()
+        checkJob = viewModelScope.launch {
+            texts.forEach { a -> launch { val r = c.hosts.checkAddress(hostId, a); _addressChecks.update { it + (a to r) } } }
+        }
+    }
+
+    /** Adds, changes or removes an address; [done] gets null, or what is wrong with it. */
+    fun editAddress(old: String?, new: String?, done: (String?) -> Unit) {
+        viewModelScope.launch { done(c.hosts.editAddress(hostId, old, new).exceptionOrNull()?.let { it.message ?: "Couldn't save it. Try again." }) }
     }
 
     fun loadCommands(force: Boolean = false) {

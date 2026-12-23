@@ -103,8 +103,9 @@ class HostMappingTest {
         val host = d.toHost(NovaCapabilities("1", emptySet()))
         assertEquals("u1", host.id)
         assertEquals(HostState.ONLINE, host.state)
-        assertEquals(listOf(AddressKind.LOCAL, AddressKind.REMOTE), host.addresses.map { it.kind })
-        assertEquals(AddressKind.LOCAL, host.activeAddress?.kind)
+        // Typed and found on the network: it counts as typed, so nothing automatic takes it away.
+        assertEquals(listOf(AddressKind.MANUAL, AddressKind.REMOTE), host.addresses.map { it.kind })
+        assertEquals(AddressKind.MANUAL, host.activeAddress?.kind)
         assertTrue(host.paired)
         assertTrue(host.isNova)
         assertEquals(881, host.runningAppId)

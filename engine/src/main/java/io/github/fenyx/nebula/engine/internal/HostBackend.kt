@@ -3,6 +3,7 @@ package io.github.fenyx.nebula.engine.internal
 import com.limelight.nvstream.http.ComputerDetails
 import com.limelight.nvstream.http.NvApp
 import com.limelight.nvstream.http.PairingManager
+import io.github.fenyx.nebula.engine.AddressCheck
 import java.security.cert.X509Certificate
 
 /** Result of a pairing exchange with a host. */
@@ -17,8 +18,14 @@ data class PairOutcome(
  * implementation; tests use fakes. All calls block and must run off the main thread.
  */
 interface HostBackend {
-    /** Poll every known address of [details]; returns fresh details (with activeAddress) or null if unreachable. */
+    /**
+     * Asks every address of [details] at once; returns fresh details with the best address that
+     * answered as this PC (its id and, once paired, its certificate) as activeAddress, or null.
+     */
     fun poll(details: ComputerDetails): ComputerDetails?
+
+    /** Asks one address, with the same identity check as [poll]. */
+    fun check(details: ComputerDetails, address: ComputerDetails.AddressTuple): AddressCheck
 
     fun generatePin(): String
 

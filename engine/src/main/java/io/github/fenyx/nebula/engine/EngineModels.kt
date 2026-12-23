@@ -1,13 +1,80 @@
 package io.github.fenyx.nebula.engine
 
+import com.limelight.utils.NetHelper
+import io.github.fenyx.nebula.engine.internal.DEFAULT_HTTP_PORT
+
 /** Reachability of a host as last seen by the engine's poller. */
 enum class HostState { ONLINE, OFFLINE, UNKNOWN }
 
 /** How the engine learned about an address. */
 enum class AddressKind { LOCAL, REMOTE, MANUAL, IPV6 }
 
+/**
+ * What kind of network an address is on, best for streaming first. Guessed from the address alone
+ * (internet providers use Tailscale's range too, a VPN may use home ranges), so it is only good for
+ * labels and order, never for trusting a host.
+ */
+enum class AddressNetwork {
+    HOME, TAILSCALE, INTERNET;
+
+    companion object {
+        private val homeSuffixes = listOf(".local", ".lan", ".home", ".home.arpa", ".internal", ".localdomain")
+
+        fun of(address: String): AddressNetwork {
+            val host = address.substringBefore('%').lowercase().trimEnd('.')
+            if (!NetHelper.isIpLiteral(host)) return when {
+                host.endsWith(".ts.net") -> TAILSCALE
+                '.' !in host || homeSuffixes.any(host::endsWith) -> HOME
+                else -> INTERNET
+            }
+            val ip = java.net.InetAddress.getByName(host).address // a literal: no lookup
+            fun byte(i: Int) = ip[i].toInt() and 0xFF
+            return when {
+                ip.size == 4 && byte(0) == 100 && byte(1) in 64..127 -> TAILSCALE // 100.64.0.0/10
+                ip.size == 16 && TAILSCALE_V6.indices.all { byte(it) == TAILSCALE_V6[it] } -> TAILSCALE
+                NetHelper.isPrivateAddress(host) -> HOME
+                else -> INTERNET
+            }
+        }
+
+        /** fd7a:115c:a1e0::/48 */
+        private val TAILSCALE_V6 = intArrayOf(0xfd, 0x7a, 0x11, 0x5c, 0xa1, 0xe0)
+    }
+}
+
 /** One way to reach a host. */
-data class HostAddress(val address: String, val port: Int, val kind: AddressKind)
+data class HostAddress(val address: String, val port: Int, val kind: AddressKind) {
+    val network: AddressNetwork get() = AddressNetwork.of(address)
+
+    /** As a user would type it: the port only when it isn't the usual one. */
+    val text: String get() = when {
+        port == DEFAULT_HTTP_PORT -> address
+        ':' in address -> "[$address]:$port"
+        else -> "$address:$port"
+    }
+}
+
+/** What happened to an address the user added, changed or removed. */
+enum class AddressEdit {
+    SAVED,
+    /** Not an address. */
+    INVALID,
+    /** The user already added it. */
+    DUPLICATE,
+    /** A host needs at least one address. */
+    LAST_ONE,
+    UNKNOWN_HOST,
+}
+
+/** Who answers at one address right now. */
+enum class AddressCheck {
+    ANSWERS, NO_ANSWER,
+    /** Something answers, but not the host this address was saved for. It is never used. */
+    OTHER_HOST,
+}
+
+/** The address answers, but as another PC than the paired one it claims (or was expected) to be. */
+class OtherHostException(message: String) : java.io.IOException(message)
 
 /**
  * Capabilities a Nova host advertises on GET /nova/v1/capabilities. [permissions] is what this

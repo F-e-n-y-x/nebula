@@ -66,21 +66,18 @@ object WakeOnLanSender {
         var sentWolPacket = false
 
         DatagramSocket(0).use { sock ->
-            // Try all resolved remote and local addresses and broadcast addresses.
-            for (address in arrayOf(
-                computer.localAddress, computer.remoteAddress,
-                computer.manualAddress, computer.ipv6Address,
-            )) {
-                if (address == null) continue
-
+            val addresses = computer.allAddresses()
+            // The broadcast first: looking up a dead name below can take seconds.
+            for (port in addresses.map { it.port }.distinct()) {
                 try {
-                    sendPacketsForAddress(InetAddress.getByName("255.255.255.255"), address.port, sock, payload)
+                    sendPacketsForAddress(InetAddress.getByName("255.255.255.255"), port, sock, payload)
                     sentWolPacket = true
                 } catch (e: IOException) {
                     e.printStackTrace()
                     lastException = e
                 }
-
+            }
+            for (address in addresses) {
                 try {
                     for (resolvedAddress in InetAddress.getAllByName(address.address)) {
                         try {
