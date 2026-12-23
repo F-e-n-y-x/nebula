@@ -22,6 +22,7 @@ class RecordingStreamRepository(
     private val timeline: ConnectionTimeline = ConnectionTimeline.shared,
     private val wallMs: () -> Long = System::currentTimeMillis,
     private val monoMs: () -> Long = { System.nanoTime() / 1_000_000 },
+    private val reports: () -> CrashReports? = { CrashReports.shared },
 ) : StreamRepository by inner {
 
     @Volatile
@@ -37,6 +38,7 @@ class RecordingStreamRepository(
                 acc = SessionAccumulator(wallMs(), monoMs(), game.name, game.hostId, if (mode == DisplayMode.VIRTUAL) "Virtual display" else "Mirror")
                     .also { current = it }
                 timeline.begin("Start ${game.name}")
+                reports()?.stream = "$mode $settings"
             }
             .onEach { st ->
                 when (st) {
@@ -44,8 +46,14 @@ class RecordingStreamRepository(
                         if (!connected) { connected = true; timeline.connected() }
                         acc?.add(st.stats, monoMs())
                     }
-                    is StreamState.Failed -> { failed = true; end = st.reason; timeline.failed(st.reason) }
-                    is StreamState.Ended -> { end = st.reason; timeline.ended(st.reason) }
+                    is StreamState.Failed -> {
+                        failed = true; end = st.reason; timeline.failed(st.reason)
+                        reports()?.record("stream_error", st.reason)
+                    }
+                    is StreamState.Ended -> {
+                        end = st.reason; timeline.ended(st.reason)
+                        reports()?.event("stream ended: ${st.reason ?: "quit"}")
+                    }
                     StreamState.Starting -> Unit
                 }
             }

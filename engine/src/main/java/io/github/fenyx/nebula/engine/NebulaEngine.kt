@@ -193,6 +193,9 @@ class NebulaEngine private constructor(context: Context) {
     suspend fun setAppProfile(hostId: String, appId: String, changes: Map<String, Any>): HostAppProfile =
         repository.setAppProfile(hostId, appId, changes)
 
+    /** Sends a crash/error report (a JSON object) to a paired Nova host; false when it didn't take it. */
+    suspend fun sendReport(hostId: String, json: String): Boolean = repository.sendReport(hostId, json)
+
     /** Encoded image bytes (decode with BitmapFactory or Coil), disk-cached. */
     suspend fun loadArt(hostId: String, appId: String, kind: ArtKind): ByteArray? = repository.loadArt(hostId, appId, kind)
 

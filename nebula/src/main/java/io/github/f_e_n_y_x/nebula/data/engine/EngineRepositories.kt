@@ -142,6 +142,8 @@ class EngineHostRepository(private val engine: NebulaEngine, private val display
 
     override suspend fun refresh(hostId: String): Host? = runCatching { engine.refresh(hostId)?.toDomain() }.getOrNull()
 
+    override suspend fun sendReport(hostId: String, json: String): Boolean = engine.sendReport(hostId, json)
+
     override suspend fun sleep(hostId: String): Result<Unit> =
         runCatching { engine.sleepHost(hostId) }.recoverCatching { throw IllegalStateException(hostActionMessage(it, sleep = true)) }
 

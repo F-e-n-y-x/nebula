@@ -471,6 +471,19 @@ class HostRepository(
         NovaApi.parseProfile(reply)
     }
 
+    /** POSTs a crash/error report to [hostId]'s /nova/v1/reports; false when it didn't take it. */
+    suspend fun sendReport(hostId: String, json: String): Boolean = withContext(io) {
+        val details = known[hostId] ?: return@withContext false
+        try {
+            backend.novaPost(details, NovaApi.REPORTS, json) != null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            LimeLog.info("Report upload to ${details.name} failed: ${e.message}")
+            false
+        }
+    }
+
     suspend fun appDetails(hostId: String, appId: String): AppDetails? = withContext(io) {
         val details = known[hostId] ?: return@withContext null
         val novaApp = novaAppFor(hostId, details, appId) ?: return@withContext null
