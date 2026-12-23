@@ -29,9 +29,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Crash and error reports for the owner's own Nova host: never sent anywhere else. Each report is
- * a JSON file in [dir] until a paired Nova host that takes reports ("reports" feature) is online;
- * then it is POSTed to /nova/v1/reports and deleted. A report holds the app version, device model,
+ * Crash and error reports, kept on this device. Only when the user turns [sending] on (off by
+ * default) do they go to a paired Nova host that takes reports ("reports" feature), never anywhere
+ * else: a report is POSTed to /nova/v1/reports once such a host is online, then deleted. A report holds the app version, device model,
  * Android version, stream settings, the message / stack trace, the recent [event] ring (engine log
  * lines, stream starts and ends) and the app's own log tail.
  */
@@ -51,6 +51,9 @@ class CrashReports(
 
     /** The current (or last) stream's settings, set when a stream starts. */
     @Volatile var stream: String = ""
+
+    /** The user's "Send crash reports" choice. */
+    val sending = MutableStateFlow(false)
 
     /** Adds one line to the recent-events ring. */
     fun event(line: String) {
@@ -104,7 +107,7 @@ class CrashReports(
 
     /** Uploads whenever a host that takes reports comes online, and after each new report. */
     fun startUploads(scope: CoroutineScope, hosts: Flow<List<Host>>, send: suspend (hostId: String, json: String) -> Boolean) = scope.launch {
-        combine(hosts.map { list -> list.firstOrNull(::takesReports)?.id }.distinctUntilChanged(), filed) { id, _ -> id }
+        combine(hosts.map { list -> list.firstOrNull(::takesReports)?.id }.distinctUntilChanged(), filed, sending) { id, _, on -> id.takeIf { on } }
             .collectLatest { id -> if (id != null && pending().isNotEmpty()) upload { send(id, it) } }
     }
 
@@ -121,6 +124,15 @@ class CrashReports(
             private set
 
         private val engineLog: Logger = Logger.getLogger("com.limelight.LimeLog")
+
+        private const val SEND = "send"
+
+        private fun prefs(context: Context) = context.getSharedPreferences("crash_reports", Context.MODE_PRIVATE)
+
+        fun setSending(context: Context, on: Boolean) {
+            prefs(context).edit().putBoolean(SEND, on).apply()
+            shared?.sending?.value = on
+        }
 
         fun takesReports(h: Host): Boolean =
             h.paired && (h.status == HostStatus.ONLINE || h.status == HostStatus.STREAMING) && h.advertises("reports")
@@ -151,6 +163,7 @@ class CrashReports(
                 connections = { ConnectionTimeline.shared.describe() },
             )
             shared = reports
+            reports.sending.value = prefs(app).getBoolean(SEND, false)
 
             val previous = Thread.getDefaultUncaughtExceptionHandler()
             Thread.setDefaultUncaughtExceptionHandler { thread, e ->
@@ -173,7 +186,7 @@ class CrashReports(
         /** The previous runs' exits the uncaught handler can't see (native crash, ANR, low-memory kill). */
         @androidx.annotation.RequiresApi(30)
         private fun reportExits(context: Context, reports: CrashReports) {
-            val prefs = context.getSharedPreferences("crash_reports", Context.MODE_PRIVATE)
+            val prefs = prefs(context)
             val seen = prefs.getLong("exit_seen_ms", 0)
             val exits = context.getSystemService(ActivityManager::class.java)
                 .getHistoricalProcessExitReasons(null, 0, 16).filter { it.timestamp > seen }

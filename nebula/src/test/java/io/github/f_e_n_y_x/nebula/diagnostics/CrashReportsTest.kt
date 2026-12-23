@@ -4,7 +4,7 @@ import io.github.f_e_n_y_x.nebula.domain.model.Host
 import io.github.f_e_n_y_x.nebula.domain.model.HostStatus
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -86,22 +86,36 @@ class CrashReportsTest {
 
     @Test
     fun `reports wait offline and go out when the host appears or a new one is filed`() = runTest {
-        val r = reports()
+        val r = reports().apply { sending.value = true }
         r.record("crash", "offline")
         val hosts = MutableStateFlow(listOf(host("pc", HostStatus.OFFLINE)))
         val sent = mutableListOf<Pair<String, String>>()
-        val job = r.startUploads(backgroundScope, hosts) { id, body -> println("DBG send $id"); sent += id to JSONObject(body).getString("message"); true }
-        advanceUntilIdle()
+        r.startUploads(backgroundScope, hosts) { id, body -> sent += id to JSONObject(body).getString("message"); true }
+        runCurrent()
         assertTrue(sent.isEmpty())
 
         hosts.value = listOf(host("old", features = setOf("apps")), host("pc"))
-        advanceUntilIdle()
-        println("DBG pending=${r.pending()} takes=${hosts.value.map(CrashReports::takesReports)} job=$job")
+        runCurrent()
         assertEquals(listOf("pc" to "offline"), sent)
 
         r.record("stream_error", "later")
-        advanceUntilIdle()
+        runCurrent()
         assertEquals("pc" to "later", sent.last())
         assertTrue(r.pending().isEmpty())
+    }
+
+    @Test
+    fun `nothing is sent until the user turns it on`() = runTest {
+        val r = reports()
+        r.record("crash", "kept here")
+        val sent = mutableListOf<String>()
+        r.startUploads(backgroundScope, MutableStateFlow(listOf(host("pc")))) { id, _ -> sent += id; true }
+        runCurrent()
+        assertTrue(sent.isEmpty())
+        assertEquals(1, r.pending().size)
+
+        r.sending.value = true
+        runCurrent()
+        assertEquals(listOf("pc"), sent)
     }
 }

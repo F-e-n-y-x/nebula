@@ -40,6 +40,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import io.github.f_e_n_y_x.nebula.diagnostics.CrashReports
+import io.github.f_e_n_y_x.nebula.ui.screens.ToggleRow
 import io.github.f_e_n_y_x.nebula.MainActivity
 import io.github.f_e_n_y_x.nebula.container
 import io.github.f_e_n_y_x.nebula.diagnostics.CapabilityReport
@@ -253,6 +255,15 @@ private fun LogsTab(vm: DiagnosticsViewModel) {
     val attempts by vm.attempts.collectAsStateWithLifecycle()
     var minutes by rememberSaveable { mutableStateOf(15) }
     Column(verticalArrangement = Arrangement.spacedBy(s.dp(22)), modifier = Modifier.widthIn(max = s.dp(760))) {
+        CrashReports.shared?.let { reports ->
+            val ctx = LocalContext.current
+            val sending by reports.sending.collectAsStateWithLifecycle()
+            ToggleRow(
+                "Send crash reports to your PC",
+                "After a crash, Nebula sends its log, stream settings and device model to your paired Nova PC, and nowhere else.",
+                sending,
+            ) { CrashReports.setSending(ctx, it) }
+        }
         io.github.f_e_n_y_x.nebula.ui.screens.Setting("Log window", "How far back Nebula's log goes in the zip. Android keeps only a few MB, so older lines may already be gone.") {
             Segmented(listOf("5 min" to 5, "15 min" to 15, "30 min" to 30, "1 hour" to 60), minutes) { minutes = it }
         }
@@ -264,7 +275,7 @@ private fun LogsTab(vm: DiagnosticsViewModel) {
                     Text(what, style = Nebula.type.label, color = NebulaColors.textMuted)
                 }
             }
-            Note("Pairing keys, certificates and host secrets are never included. Nothing leaves this device until you share it.", Level.OK)
+            Note("Pairing keys, certificates and host secrets are never included. The zip stays on this device until you share it.", Level.OK)
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(s.dp(10)), verticalArrangement = Arrangement.spacedBy(s.dp(10))) {
             NebulaButton("Share zip", onClick = { vm.exportZip(minutes, save = false) }, icon = Icons.Outlined.Share)
