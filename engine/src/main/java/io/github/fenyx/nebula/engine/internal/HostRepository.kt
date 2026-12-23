@@ -28,12 +28,14 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
@@ -83,6 +85,9 @@ class HostRepository(
     @Volatile private var loaded = false
     /** Last good app list per host, also saved in [store] for the next launch. */
     private val lastApps = ConcurrentHashMap<String, List<HostApp>>()
+
+    /** One running app-list poll per host, shared by every screen that shows its games. */
+    private val polledApps = ConcurrentHashMap<String, Flow<PolledApps>>()
 
     private var pollJob: Job? = null
 
@@ -390,7 +395,14 @@ class HostRepository(
 
     /** Emits the host's app list now and after every [appPollIntervalMs] while collected. */
     fun apps(hostId: String): Flow<List<HostApp>> {
-        val polled = flow {
+        val polled = polledApps.computeIfAbsent(hostId) { pollApps(it) }
+        return combine(polled, runningMarks.map { it[hostId] }.distinctUntilChanged()) { p, mark -> withRunning(p, mark) }
+            .filterNotNull().distinctUntilChanged().flowOn(io)
+    }
+
+    /** Polls while anyone collects; once nobody does, the next collector starts afresh. */
+    private fun pollApps(hostId: String): Flow<PolledApps> =
+        flow {
             _hosts.first { it != null } // saved hosts (and their lists) first
             var last = savedApps(hostId)
             // The saved list shows at once; a sleeping PC takes seconds to fail.
@@ -409,10 +421,7 @@ class HostRepository(
                     delay(appPollIntervalMs)
                 }
             }
-        }
-        return combine(polled, runningMarks.map { it[hostId] }.distinctUntilChanged()) { p, mark -> withRunning(p, mark) }
-            .filterNotNull().distinctUntilChanged().flowOn(io)
-    }
+        }.flowOn(io).shareIn(scope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), replay = 1)
 
     /** Records a fresh answer about what [hostId] runs; open app lists follow it at once. */
     private fun mark(hostId: String, mark: RunningMark) {

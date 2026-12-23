@@ -64,7 +64,9 @@ class FakeBackend : HostBackend {
         pairedOnHost = false
     }
 
+    var appListCalls = 0
     override fun appList(details: ComputerDetails): List<NvApp> {
+        appListCalls++
         if (!online) throw IOException("offline")
         return apps
     }

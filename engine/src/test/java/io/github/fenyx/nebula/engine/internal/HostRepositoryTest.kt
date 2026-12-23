@@ -347,4 +347,25 @@ class HostRepositoryTest {
         backend.online = false
         assertEquals(listOf(PairingState.Failed(PairingFailure.UNREACHABLE)), repo.pair(id).toList())
     }
+
+    @Test fun `screens showing the same games share one poll`() = runTest {
+        val repo = repo()
+        val id = repo.addManually("192.168.1.5").id
+        val before = backend.appListCalls
+        val screens = List(4) { backgroundScope.launch { repo.apps(id).collect {} } }
+        advanceTimeBy(9_000)
+        assertEquals(1, backend.appListCalls - before)
+        advanceTimeBy(10_000)
+        assertEquals(2, backend.appListCalls - before)
+
+        screens.forEach { it.cancelAndJoin() }
+        advanceTimeBy(60_000)
+        assertEquals("no polling once every screen is gone", 2, backend.appListCalls - before)
+
+        repo.apps(id).first()
+        runCurrent()
+        backgroundScope.launch { repo.apps(id).collect {} }
+        runCurrent()
+        assertTrue("a new screen asks again", backend.appListCalls - before >= 3)
+    }
 }
