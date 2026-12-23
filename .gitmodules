@@ -2,6 +2,8 @@
 	path = engine/src/main/jni/moonlight-core/moonlight-common-c
 	url = https://github.com/qiin2333/moonlight-common-c.git
 	branch = mic
+	# The build applies the fixes in engine/src/main/jni/moonlight-core/patches here.
+	ignore = dirty
 [submodule "framegen/src/main/cpp/lsfg-vk-android"]
 	path = framegen/src/main/cpp/lsfg-vk-android
 	url = https://github.com/FrankBarretta/lsfg-vk-android.git

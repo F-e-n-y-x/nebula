@@ -1,0 +1,48 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cameron Gutman <aicommander@gmail.com>
+Date: Thu, 10 Dec 2026 23:16:16 -0600
+Subject: [PATCH] Reject packets with more than 255 FEC shards
+
+(cherry picked from commit 7e101c2d254d5b96f0f7e1b7d866c121e88122df)
+---
+ src/RtpVideoQueue.c | 17 ++++++++++++++---
+ 1 file changed, 14 insertions(+), 3 deletions(-)
+
+diff --git a/src/RtpVideoQueue.c b/src/RtpVideoQueue.c
+index 159265d..394b5d5 100644
+--- a/src/RtpVideoQueue.c
++++ b/src/RtpVideoQueue.c
+@@ -601,6 +601,17 @@ int RtpvAddPacket(PRTP_VIDEO_QUEUE queue, PRTP_PACKET packet, int length, PRTPV_
+         return RTPF_RET_REJECTED;
+     }
+ 
++    uint32_t bufferDataPackets = (nvPacket->fecInfo & 0xFFC00000) >> 22;
++    uint32_t fecPercentage = (nvPacket->fecInfo & 0xFF0) >> 4;
++    uint32_t bufferParityPackets = (bufferDataPackets * fecPercentage + 99) / 100;
++    if (bufferParityPackets > 0 && bufferDataPackets + bufferParityPackets > DATA_SHARDS_MAX) {
++        queue->stats.packetCountFecInvalid++;
++        Limelog("Rejecting video packet with invalid FEC shard count: %u + %u > %u\n",
++                bufferDataPackets, bufferParityPackets, DATA_SHARDS_MAX);
++        LC_ASSERT_VT(false);
++        return RTPF_RET_REJECTED;
++    }
++
+     // Reinitialize the queue if it's empty after a frame delivery or
+     // if we can't finish a frame before receiving the next one.
+     if (queue->pendingFecBlockList.count == 0 || queue->currentFrameNumber != nvPacket->frameIndex ||
+@@ -718,9 +729,9 @@ int RtpvAddPacket(PRTP_VIDEO_QUEUE queue, PRTP_PACKET packet, int length, PRTPV_
+         queue->missingPackets = 0;
+         queue->useFastQueuePath = true;
+         queue->reportedLostFrame = false;
+-        queue->bufferDataPackets = (nvPacket->fecInfo & 0xFFC00000) >> 22;
+-        queue->fecPercentage = (nvPacket->fecInfo & 0xFF0) >> 4;
+-        queue->bufferParityPackets = (queue->bufferDataPackets * queue->fecPercentage + 99) / 100;
++        queue->bufferDataPackets = bufferDataPackets;
++        queue->fecPercentage = fecPercentage;
++        queue->bufferParityPackets = bufferParityPackets;
+         queue->bufferFirstParitySequenceNumber = U16(queue->bufferLowestSequenceNumber + queue->bufferDataPackets);
+         queue->bufferHighestSequenceNumber = U16(queue->bufferFirstParitySequenceNumber + queue->bufferParityPackets - 1);
+         queue->multiFecCurrentBlockNumber = fecCurrentBlockNumber;
+-- 
+2.47.3
+

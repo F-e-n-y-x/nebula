@@ -1,0 +1,54 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cameron Gutman <aicommander@gmail.com>
+Date: Thu, 22 Oct 2026 20:44:37 -0500
+Subject: [PATCH] Fix use after free of queued controller packets
+
+We could attempt to use a freed controller packet if
+- The connection terminated with one still queued
+- We hit the maximum input queue size limit
+
+In either of those cases we could both fail to send
+the desired input and cause memory corruption.
+
+(cherry picked from commit 970b0729c57a9affa7b4c8a31eea35ae59dbe916)
+---
+ src/InputStream.c | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/src/InputStream.c b/src/InputStream.c
+index 7b8c1a6..f688df5 100644
+--- a/src/InputStream.c
++++ b/src/InputStream.c
+@@ -123,6 +123,7 @@ int initializeInputStream(void) {
+     // Start with the virtual mouse centered
+     absCurrentPosX = absCurrentPosY = 0.5f;
+ 
++    memset(currentQueuedControllerPacket, 0, sizeof(currentQueuedControllerPacket));
+     memset(currentGamepadSensorState, 0, sizeof(currentGamepadSensorState));
+     memset(&currentRelativeMouseState, 0, sizeof(currentRelativeMouseState));
+     memset(&currentAbsoluteMouseState, 0, sizeof(currentAbsoluteMouseState));
+@@ -159,6 +160,7 @@ void destroyInputStream(void) {
+         entry = nextEntry;
+     }
+ 
++    memset(currentQueuedControllerPacket, 0, sizeof(currentQueuedControllerPacket));
+     PltDeleteMutex(&batchedInputMutex);
+ }
+ 
+@@ -1180,6 +1182,13 @@ static int sendControllerEventInternal(short controllerNumber, short activeGamep
+         if (err != LBQ_SUCCESS) {
+             LC_ASSERT(err == LBQ_BOUND_EXCEEDED);
+             Limelog("Input queue reached maximum size limit\n");
++
++            PltLockMutex(&batchedInputMutex);
++            if (currentQueuedControllerPacket[controllerNumber] == holder) {
++                currentQueuedControllerPacket[controllerNumber] = NULL;
++            }
++            PltUnlockMutex(&batchedInputMutex);
++
+             freePacketHolder(holder);
+         }
+     }
+-- 
+2.47.3
+

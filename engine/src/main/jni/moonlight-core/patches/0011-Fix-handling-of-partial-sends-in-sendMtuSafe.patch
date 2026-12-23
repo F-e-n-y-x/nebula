@@ -1,0 +1,33 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cameron Gutman <aicommander@gmail.com>
+Date: Thu, 10 Dec 2026 23:40:32 -0600
+Subject: [PATCH] Fix handling of partial sends in sendMtuSafe()
+
+(cherry picked from commit 73002dad6862c0c68edc6da92c82ab46d233527d)
+---
+ src/PlatformSockets.c | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/src/PlatformSockets.c b/src/PlatformSockets.c
+index 0539117..ad41ca8 100644
+--- a/src/PlatformSockets.c
++++ b/src/PlatformSockets.c
+@@ -679,12 +679,13 @@ int sendMtuSafe(SOCKET s, char* buffer, int size) {
+     while (bytesSent < size) {
+         int bytesToSend = size - bytesSent > TCPv4_MSS ?
+                           TCPv4_MSS : size - bytesSent;
++        SOCK_RET ret = send(s, &buffer[bytesSent], bytesToSend, 0);
+ 
+-        if (send(s, &buffer[bytesSent], bytesToSend, 0) < 0) {
++        if (ret <= 0) {
+             return -1;
+         }
+ 
+-        bytesSent += bytesToSend;
++        bytesSent += (int)ret;
+     }
+ 
+     return bytesSent;
+-- 
+2.47.3
+
