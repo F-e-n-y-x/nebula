@@ -54,6 +54,12 @@ object HostGating {
     /** Play needs a wake first: the host is paired, known to be down, and wakeable. */
     fun needsWake(host: Host?): Boolean = host != null && host.status == HostStatus.OFFLINE && host.canWake
 
+    /**
+     * The same, asking the PC first: for when nobody has yet, or [known] is old (nobody asks while
+     * a stream runs). If it can't be asked, [known] counts.
+     */
+    suspend fun needsWakeNow(known: Host?, refresh: suspend () -> Host?): Boolean = needsWake(refresh() ?: known)
+
     /** What the main button does for [game]: wake the PC first, go back into it, or start it. */
     fun playAction(game: Game, host: Host?): PlayAction = when {
         needsWake(host) -> PlayAction.WAKE_AND_PLAY

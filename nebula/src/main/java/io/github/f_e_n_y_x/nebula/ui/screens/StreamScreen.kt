@@ -717,7 +717,8 @@ fun StreamScreen(container: AppContainer, nav: Navigator, hostId: String, gameId
                 Text(reason, style = t.body, color = NebulaColors.textSecondary, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(s.dp(18)))
                 Row(horizontalArrangement = Arrangement.spacedBy(s.dp(12))) {
-                    NebulaButton("Retry", onClick = { nav.restartStream() }, modifier = Modifier.focusRequester(backFocus))
+                    val checking by hostLink.actions.checking.collectAsStateWithLifecycle()
+                    NebulaButton(if (checking) "Checking…" else "Retry", onClick = { hostLink.actions.playAgain { nav.restartStream() } }, modifier = Modifier.focusRequester(backFocus))
                     if (st is StreamState.Failed) NebulaButton("Test connection", onClick = vm::testHost, style = ButtonStyle.Secondary)
                     NebulaButton("Back", onClick = { nav.back() }, style = ButtonStyle.Secondary)
                 }
@@ -738,6 +739,15 @@ fun StreamScreen(container: AppContainer, nav: Navigator, hostId: String, gameId
                         .background(Color(0xB30A0A0B), RoundedCornerShape(50)).padding(horizontal = s.dp(14), vertical = s.dp(7)),
                 )
             }
+        }
+
+        // Retry on a stopped stream wakes a sleeping PC first, like Play.
+        if (ended) {
+            val pc by hostLink.actions.host.collectAsStateWithLifecycle()
+            val wake by hostLink.actions.wake.collectAsStateWithLifecycle()
+            WakeOverlay(pc?.name ?: "your PC", game?.name, wake, onCancel = hostLink.actions::cancelWake, onRetry = hostLink.actions::retryWake)
+            // The overlay took the controller's focus; give it back when it closes.
+            LaunchedEffect(wake == null) { if (wake == null) runCatching { backFocus.requestFocus() } }
         }
 
         // Live resolution change: the last frame stays up behind a small "Switching to…" pill.

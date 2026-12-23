@@ -87,13 +87,24 @@ class HostActionsViewModel(private val c: AppContainer, val hostId: String, priv
     fun playWhenAwake(onReady: () -> Unit) {
         if (host.value?.status == HostStatus.UNKNOWN) {
             // Just opened: nobody has asked the PC yet, and it may be asleep.
-            viewModelScope.launch {
-                val fresh = c.hosts.refresh(hostId) ?: host.value
-                if (HostGating.needsWake(fresh)) wakeThenPlay(onReady) else onReady()
-            }
+            viewModelScope.launch { playAfterAsking(onReady) }
             return
         }
         if (HostGating.needsWake(host.value)) wakeThenPlay(onReady) else onReady()
+    }
+
+    /**
+     * [playWhenAwake] for a stream that stopped: always asks the PC first ([checking] meanwhile),
+     * because its last known state is from before the stream and it may have gone to sleep since.
+     */
+    fun playAgain(onReady: () -> Unit) {
+        if (_checking.value || wakeJob?.isActive == true) return
+        _checking.value = true
+        viewModelScope.launch { try { playAfterAsking(onReady) } finally { _checking.value = false } }
+    }
+
+    private suspend fun playAfterAsking(onReady: () -> Unit) {
+        if (HostGating.needsWakeNow(host.value) { c.hosts.refresh(hostId) }) wakeThenPlay(onReady) else onReady()
     }
 
     private fun wakeThenPlay(onReady: () -> Unit) {
@@ -123,7 +134,7 @@ class HostActionsViewModel(private val c: AppContainer, val hostId: String, priv
     }
 
     private val _checking = MutableStateFlow(false)
-    /** True while [retry] asks the host again. */
+    /** True while [retry] or [playAgain] asks the host again. */
     val checking = _checking.asStateFlow()
 
     /** Asks the host again now; its games reload as soon as it answers. */
