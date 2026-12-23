@@ -32,8 +32,10 @@ class TouchGesturesTest {
     private var menus = 0
     private var zoom = 1f
     private var panX = 0f
+    /** Closed while the stream menu is open: presses stop, releases still reach the PC. */
+    private var inputOpen = true
     private val g = TouchGestures(
-        out = { out },
+        out = { ReleaseGate(out) { inputOpen } },
         config = { config },
         video = { VideoRect(0f, 0f, 1000f, 500f) },
         viewWidth = { 1000f },
@@ -132,6 +134,36 @@ class TouchGesturesTest {
         g.up(Finger(0, 200f, 100f), 800)
         assertEquals(listOf("LEFT down", "LEFT up"), out.events)
         assertEquals(100, out.dx)
+    }
+
+    @Test
+    fun `a click-drag lets go of the button when the menu opens mid-drag`() {
+        g.down(Finger(0, 100f, 100f), 0)
+        g.longPress(TouchGestures.LONG_PRESS_MS)
+        g.move(listOf(Finger(0, 150f, 100f)), 700)
+        inputOpen = false
+        g.move(listOf(Finger(0, 200f, 100f)), 720)
+        g.up(Finger(0, 200f, 100f), 800)
+        assertEquals(listOf("LEFT down", "LEFT up"), out.events)
+        assertEquals(50, out.dx)
+    }
+
+    @Test
+    fun `cancel lets go of a drag and touch contacts while input is closed`() {
+        g.down(Finger(0, 100f, 100f), 0)
+        g.longPress(TouchGestures.LONG_PRESS_MS)
+        g.move(listOf(Finger(0, 150f, 100f)), 700)
+        inputOpen = false
+        g.cancel()
+        assertEquals(listOf("LEFT down", "LEFT up"), out.events)
+
+        out.events.clear()
+        inputOpen = true
+        config = config.copy(mode = TouchMode.TOUCH)
+        g.down(Finger(4, 500f, 250f), 0)
+        inputOpen = false
+        g.cancel()
+        assertEquals(listOf("touch 1 4", "touch 4 4"), out.events)
     }
 
     @Test

@@ -392,12 +392,17 @@ private fun Key(k: PcKey, mod: ModState, shift: Boolean, model: PcKeyboardModel,
                     awaitFirstDown(requireUnconsumed = false).consume()
                     down = true
                     if (!k.isModifier) model.keyDown(k.vk)
-                    do {
-                        val e = awaitPointerEvent()
-                        e.changes.forEach { it.consume() }
-                    } while (e.changes.any { it.pressed })
-                    down = false
-                    if (k.isModifier) model.tapModifier(k.vk) else model.keyUp(k.vk)
+                    // Cancelled mid-press (page switch, menu, keyboard closing): the key-up still goes out.
+                    try {
+                        do {
+                            val e = awaitPointerEvent()
+                            e.changes.forEach { it.consume() }
+                        } while (e.changes.any { it.pressed })
+                    } finally {
+                        down = false
+                        if (!k.isModifier) model.keyUp(k.vk)
+                    }
+                    if (k.isModifier) model.tapModifier(k.vk)
                 }
             },
         contentAlignment = Alignment.Center,

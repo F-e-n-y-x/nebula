@@ -198,9 +198,16 @@ class StreamInputView(
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
+        // Focus lost (notification shade, dialog): the stream screen calls [releaseAll].
         if (hasWindowFocus) updateCapture()
-        // Focus lost (notification shade, dialog): nothing may stay held on the PC.
-        else router()?.cancel(android.os.SystemClock.uptimeMillis())
+    }
+
+    /** Ends every touch gesture and mouse press in progress, sending their releases. */
+    fun releaseAll() {
+        removeCallbacks(longPress)
+        router()?.cancel(android.os.SystemClock.uptimeMillis())
+        gestures.cancel()
+        mouse.reset()
     }
 
     /**

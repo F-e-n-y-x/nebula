@@ -196,6 +196,9 @@ class ControlsInput(
         macros.values.forEach { it.cancel() }; macros.clear()
         wheels.values.forEach { it.cancel() }; wheels.clear()
         heldBy.keys.toList().forEach { hold(it, emptyList()) }
+        // Still counted = pressed by a macro step, whose own release would come too late: the
+        // cancelled job's finally runs after the counts are cleared below.
+        counts.keys.toList().forEach { t -> counts.remove(t); apply(Binding.parse(t), false) }
         keyDirs.clear()
         _latched.value = emptySet()
         unlatchedBy.clear()
