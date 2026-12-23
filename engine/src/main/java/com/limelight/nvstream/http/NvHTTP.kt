@@ -496,7 +496,7 @@ class NvHTTP(
                 throw e
             }
 
-            LimeLog.warning("$completeUrl -> TLS handshake failed; rebuilding HTTP client and retrying once")
+            LimeLog.warning("${loggable(completeUrl)} -> TLS handshake failed; rebuilding HTTP client and retrying once")
             rebuildHttpClientsAfterTlsFailure(client).newCall(request).execute()
         }
 
@@ -509,7 +509,7 @@ class NvHTTP(
         body.close()
 
         if (response.code == 404) {
-            throw FileNotFoundException(completeUrl.toString())
+            throw FileNotFoundException(loggable(completeUrl))
         } else {
             throw HostHttpResponseException(response.code, response.message)
         }
@@ -535,13 +535,13 @@ class NvHTTP(
             resp.close()
 
             if (verbose && path != "serverinfo") {
-                LimeLog.info("${getCompleteUrl(baseUrl, path, query, displayName)} -> $respString")
+                LimeLog.info("${loggable(getCompleteUrl(baseUrl, path, query, displayName))} -> $respString")
             }
 
             return respString
         } catch (e: IOException) {
             if (verbose && path != "serverinfo") {
-                LimeLog.warning("${getCompleteUrl(baseUrl, path, query, displayName)} -> ${e.message}")
+                LimeLog.warning("${loggable(getCompleteUrl(baseUrl, path, query, displayName))} -> ${e.message}")
                 e.printStackTrace()
             }
             throw e
@@ -570,7 +570,7 @@ class NvHTTP(
             responseBody.close()
 
             if (verbose) {
-                LimeLog.info("$completeUrl -> $respString")
+                LimeLog.info("${loggable(completeUrl)} -> $respString")
             }
 
             return respString
@@ -579,7 +579,7 @@ class NvHTTP(
         responseBody.close()
 
         if (response.code == 404) {
-            throw FileNotFoundException(completeUrl.toString())
+            throw FileNotFoundException(loggable(completeUrl))
         } else {
             throw HostHttpResponseException(response.code, response.message)
         }
@@ -1342,6 +1342,10 @@ class NvHTTP(
         private const val CLIPBOARD_BLOB_TIMEOUT_MS = 30_000
 
         private val verbose = BuildConfig.DEBUG
+
+        /** Address for logs and error messages: the launch request carries the stream's encryption key. */
+        internal fun loggable(url: HttpUrl): String =
+            if (url.queryParameter("rikey") == null) url.toString() else url.newBuilder().setQueryParameter("rikey", "hidden").build().toString()
 
         private fun getDefaultTrustManager(): X509TrustManager {
             try {
