@@ -250,7 +250,7 @@ private fun HostButton(host: Host?, settings: StreamSettings, onClick: () -> Uni
 internal fun streamSummary(s: StreamSettings): String =
     listOfNotNull(s.codec.takeIf { it != VideoCodec.AUTO }?.name, "${s.fps} Hz").joinToString(" · ")
 
-/** The upright host card: host, status and Switch. The desktop is a "PC desktop" tile in the library. */
+/** The upright host card: which PC the library is from, its status, and Switch when there is another PC. The desktop is a "PC desktop" tile in the library. */
 @Composable
 private fun HostCard(ui: HomeUi, a: ShelfActions, modifier: Modifier) {
     val host = ui.host ?: return
@@ -271,11 +271,13 @@ private fun HostCard(ui: HomeUi, a: ShelfActions, modifier: Modifier) {
                 val status = listOfNotNull(host.status.label(), host.gpu ?: host.version).joinToString(" · ")
                 Text(status, style = t.label, color = if (host.status == io.github.f_e_n_y_x.nebula.domain.model.HostStatus.ONLINE) NebulaColors.success else NebulaColors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            val linkShape = RoundedCornerShape(s.dp(8))
-            Text(
-                "Switch", style = t.label, color = NebulaColors.textSecondary,
-                modifier = Modifier.nebulaClickable(linkShape, a.hosts).padding(horizontal = s.dp(8), vertical = s.dp(10)),
-            )
+            // With one PC there is nothing to switch to; the Hosts tab still adds and removes PCs.
+            if (ui.hosts.count { it.paired } > 1) {
+                Text(
+                    "Switch PC", style = t.label, color = NebulaColors.textSecondary,
+                    modifier = Modifier.nebulaClickable(RoundedCornerShape(s.dp(8)), a.hosts).padding(horizontal = s.dp(8), vertical = s.dp(10)),
+                )
+            }
         }
     }
 }
