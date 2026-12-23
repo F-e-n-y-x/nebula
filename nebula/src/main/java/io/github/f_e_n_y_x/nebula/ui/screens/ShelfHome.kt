@@ -63,6 +63,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.f_e_n_y_x.nebula.AppContainer
 import io.github.f_e_n_y_x.nebula.domain.ContinueItem
+import io.github.f_e_n_y_x.nebula.domain.HostGating
 import io.github.f_e_n_y_x.nebula.domain.model.DisplayMode
 import io.github.f_e_n_y_x.nebula.domain.model.Game
 import io.github.f_e_n_y_x.nebula.domain.model.GameKind
@@ -235,7 +236,7 @@ private fun HostButton(host: Host?, settings: StreamSettings, onClick: () -> Uni
     val s = Nebula.scale
     val shape = RoundedCornerShape(s.dp(10))
     Row(
-        Modifier.height(s.dp(36)).semantics { contentDescription = "${host.name}, ${host.status.label()}. Switch host" }
+        Modifier.height(s.dp(36)).semantics { contentDescription = "${host.name}, ${host.status.label()}. Open PCs" }
             .nebulaClickable(shape, onClick).background(NebulaColors.surface, shape).border(1.dp, Color(0xFF2A2A30), shape)
             .padding(horizontal = s.dp(12)),
         verticalAlignment = Alignment.CenterVertically,
@@ -268,10 +269,11 @@ private fun HostCard(ui: HomeUi, a: ShelfActions, modifier: Modifier) {
             Spacer(Modifier.width(s.dp(10)))
             Column(Modifier.weight(1f)) {
                 Text(host.name, style = t.bodyStrong, color = NebulaColors.text, maxLines = 1)
-                val status = listOfNotNull(host.status.label(), host.gpu ?: host.version).joinToString(" · ")
+                val status = if (HostGating.needsWake(host)) "Asleep or off · Play wakes it"
+                else listOfNotNull(host.status.label(), host.gpu ?: host.version).joinToString(" · ")
                 Text(status, style = t.label, color = if (host.status == io.github.f_e_n_y_x.nebula.domain.model.HostStatus.ONLINE) NebulaColors.success else NebulaColors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            // With one PC there is nothing to switch to; the Hosts tab still adds and removes PCs.
+            // With one PC there is nothing to switch to; the PCs tab still adds and removes PCs.
             if (ui.hosts.count { it.paired } > 1) {
                 Text(
                     "Switch PC", style = t.label, color = NebulaColors.textSecondary,
@@ -325,7 +327,7 @@ private fun ContinueCard(item: ContinueItem, modifier: Modifier, a: ShelfActions
 
 internal fun continueSubtitle(item: ContinueItem): String {
     val whenText = relativeAgo(item.playedAtMs?.div(1000) ?: item.game.lastPlayedEpochS)?.replaceFirstChar(Char::uppercase)
-    val how = item.mode?.let { if (it == DisplayMode.MIRROR) "Desktop" else "Virtual display" }
+    val how = item.mode?.let { modeShort(it) }
     return listOfNotNull(whenText, how).joinToString(" · ")
 }
 

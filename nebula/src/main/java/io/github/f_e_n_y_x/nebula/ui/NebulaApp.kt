@@ -154,7 +154,7 @@ val LocalRailInset = staticCompositionLocalOf { 0.dp }
 
 private enum class Section(val label: String, val icon: ImageVector) {
     Library("Library", Icons.Outlined.SportsEsports),
-    Hosts("Hosts", Icons.Outlined.Dns),
+    Hosts("PCs", Icons.Outlined.Dns),
     Settings("Settings", Icons.Outlined.Tune),
 }
 

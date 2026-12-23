@@ -35,7 +35,7 @@ object DeepLinks {
     enum class Rejection(val message: String) {
         MALFORMED("That Nebula link isn't valid."),
         UNKNOWN_HOST("That link points to a PC Nebula doesn't know."),
-        HOST_NOT_PAIRED("That link points to a PC that isn't paired. Pair it in Hosts first."),
+        HOST_NOT_PAIRED("That link points to a PC that isn't paired. Pair it under PCs first."),
         AMBIGUOUS_HOST("More than one paired PC has that name. Use the PC's id in the link."),
         UNKNOWN_GAME("That game isn't in the PC's library."),
     }

@@ -74,7 +74,7 @@ internal fun PlayLinkHandler(container: AppContainer, nav: Navigator, links: Cha
                 }
             } else {
                 QuickResume.host(recents, hosts, container.prefs.lastHostId.first()) ?: run {
-                    say("Pair a PC in Hosts first.")
+                    say("Pair a PC under PCs first.")
                     nav.reset(listOf(Route.Hosts))
                     return@collect
                 }

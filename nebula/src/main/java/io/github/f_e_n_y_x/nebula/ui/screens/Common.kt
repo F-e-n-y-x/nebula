@@ -56,7 +56,7 @@ fun modeLabel(context: Context, mode: DisplayMode, s: StreamSettings): String = 
     DisplayMode.MIRROR -> "Desktop · as it is on the PC"
 }
 
-fun modeShort(mode: DisplayMode) = if (mode == DisplayMode.VIRTUAL) "Virtual display" else "Desktop"
+fun modeShort(mode: DisplayMode) = if (mode == DisplayMode.VIRTUAL) "Virtual display" else "PC's screen"
 
 fun relativeAgo(epochS: Long?): String? {
     epochS ?: return null

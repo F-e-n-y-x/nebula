@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.f_e_n_y_x.nebula.AppContainer
 import io.github.f_e_n_y_x.nebula.domain.HostGating
+import io.github.f_e_n_y_x.nebula.domain.model.HostStatus
 import io.github.f_e_n_y_x.nebula.domain.WakeHost
 import io.github.f_e_n_y_x.nebula.domain.WakeState
 import io.github.f_e_n_y_x.nebula.domain.model.Host
@@ -82,10 +83,18 @@ class HostActionsViewModel(private val c: AppContainer, val hostId: String, priv
      * [wake]) and runs it once the host is up.
      */
     fun playWhenAwake(onReady: () -> Unit) {
-        if (!HostGating.needsWake(host.value)) {
-            onReady()
+        if (host.value?.status == HostStatus.UNKNOWN) {
+            // Just opened: nobody has asked the PC yet, and it may be asleep.
+            viewModelScope.launch {
+                val fresh = c.hosts.refresh(hostId) ?: host.value
+                if (HostGating.needsWake(fresh)) wakeThenPlay(onReady) else onReady()
+            }
             return
         }
+        if (HostGating.needsWake(host.value)) wakeThenPlay(onReady) else onReady()
+    }
+
+    private fun wakeThenPlay(onReady: () -> Unit) {
         pendingPlay = onReady
         startWake()
     }

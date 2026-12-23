@@ -218,7 +218,7 @@ private fun SpotlightLibrary(
             Column(Modifier.widthIn(max = s.dp(560))) {
                 val running = HostGating.isRunning(focused, ui.host)
                 val eyebrow = when {
-                    running -> "RUNNING ON ${ui.host?.name?.uppercase() ?: "HOST"}"
+                    running -> "RUNNING ON ${ui.host?.name?.uppercase() ?: "PC"}"
                     focused.lastPlayedEpochS != null && ui.options.showPlaytime -> "LAST PLAYED · ${relativeAgo(focused.lastPlayedEpochS)!!.uppercase()}"
                     focused.kind == GameKind.DESKTOP -> "DESKTOP"
                     else -> "IN YOUR LIBRARY"
@@ -404,7 +404,7 @@ private fun PortraitLibrary(
         val rest = if (ui.favourites.isEmpty()) ui.games else ui.games.filter { it.id !in ui.favouriteIds }
         item(span = { GridItemSpan(maxLineSpan) }) {
             SectionTitle(
-                if (ui.favourites.isEmpty()) "Library · ${ui.games.size} on ${ui.host?.name ?: "host"}" else "All games · ${rest.size}",
+                if (ui.favourites.isEmpty()) "Library · ${ui.games.size} on ${ui.host?.name ?: "PC"}" else "All games · ${rest.size}",
                 Modifier.padding(top = s.dp(12)),
             )
         }
@@ -448,14 +448,14 @@ internal fun EmptyLibrary(host: Host?, nav: Navigator) {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("No games on ${host?.name ?: "this host"} yet", style = Nebula.type.title, color = NebulaColors.text)
+        Text("No games on ${host?.name ?: "this PC"} yet", style = Nebula.type.title, color = NebulaColors.text)
         Spacer(Modifier.height(s.dp(10)))
         Text(
-            "Add games in Nova's web UI (Library → Add games), or pair another host.",
+            "Add games in Nova on the PC (Library → Add games), or pick another PC.",
             style = Nebula.type.body, color = NebulaColors.textSecondary,
         )
         Spacer(Modifier.height(s.dp(24)))
-        NebulaButton("Choose a host", onClick = { nav.top(Route.Hosts) }, style = ButtonStyle.Secondary)
+        NebulaButton("Choose a PC", onClick = { nav.top(Route.Hosts) }, style = ButtonStyle.Secondary)
     }
 }
 

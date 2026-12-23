@@ -108,7 +108,7 @@ private sealed interface TvRow {
     data class Games(override val key: String, override val title: String, val games: List<Game>) : TvRow
     data class Hosts(val hosts: List<Host>) : TvRow {
         override val key = "hosts"
-        override val title = "Hosts"
+        override val title = "PCs"
     }
 }
 
@@ -207,7 +207,7 @@ private fun TvHeader(host: Host?, onHosts: () -> Unit, onSettings: () -> Unit) {
             }
         }
         Spacer(Modifier.weight(1f))
-        TvPill("Hosts", onHosts, icon = Icons.Outlined.Dns)
+        TvPill("PCs", onHosts, icon = Icons.Outlined.Dns)
         Spacer(Modifier.width(10.dp))
         TvPill("Settings", onSettings, icon = Icons.Outlined.Tune)
         Spacer(Modifier.width(18.dp))

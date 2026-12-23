@@ -89,7 +89,7 @@ class FirstRunNavigationTest {
     @Test fun everyTabWorksAfterSetupWithoutOpenLibrary() {
         completeSetup()
         back()
-        openTab("Hosts")
+        openTab("PCs")
         waitFor("Add a PC by address")
         openTab("Library")
         assertOnLibrary()
@@ -98,7 +98,7 @@ class FirstRunNavigationTest {
         openTab("Library")
         assertOnLibrary()
         // Back from a section root returns to the new home, and from there leaves the app.
-        openTab("Hosts")
+        openTab("PCs")
         waitFor("Add a PC by address")
         back()
         assertOnLibrary()

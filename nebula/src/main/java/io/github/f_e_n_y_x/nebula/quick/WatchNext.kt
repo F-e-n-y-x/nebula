@@ -52,7 +52,7 @@ object WatchNext {
                 .setWatchNextType(TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_CONTINUE)
                 .setLastEngagementTimeUtcMillis(r.playedAtMs)
                 .setTitle(r.gameName)
-                .setDescription("On ${r.hostName} · ${if (r.mode == DisplayMode.MIRROR) "Desktop" else "Virtual display"}")
+                .setDescription("On ${r.hostName} · ${if (r.mode == DisplayMode.MIRROR) "PC's screen" else "Virtual display"}")
                 .setIntent(QuickConnect.launchIntent(app, r).apply { removeFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP) })
                 .setInternalProviderId(r.key)
                 .apply {

@@ -285,14 +285,14 @@ private fun PlayChoices(
     } else {
         PlayCard(
             title = "Play",
-            subtitle = if (choice == DisplayMode.VIRTUAL) modeLabel(ctx, choice, ui.settings) else "Desktop · the PC's own screen",
+            subtitle = if (choice == DisplayMode.VIRTUAL) modeLabel(ctx, choice, ui.settings) else "What the PC's own screen shows",
             icon = Icons.Rounded.PlayArrow, onClick = { onPlay(choice) }, modifier = Modifier.fillMaxWidth().focusRequester(primary),
         )
         Spacer(Modifier.height(s.dp(10)))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Screen", style = Nebula.type.label, color = NebulaColors.textMuted)
             Spacer(Modifier.width(s.dp(10)))
-            Segmented(listOf("Virtual display" to DisplayMode.VIRTUAL, "Desktop" to DisplayMode.MIRROR), choice) { choice = it }
+            Segmented(listOf("Virtual display" to DisplayMode.VIRTUAL, "PC's screen" to DisplayMode.MIRROR), choice) { choice = it }
         }
     }
     if (asleepHost != null || onGameSettings != null) {

@@ -165,7 +165,7 @@ fun HostsScreen(container: AppContainer, nav: Navigator) {
             Column(Modifier.statusBarsPadding().padding(top = s.dp(24))) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Hosts", style = t.title, color = NebulaColors.text)
+                        Text("PCs", style = t.title, color = NebulaColors.text)
                         Spacer(Modifier.height(s.dp(4)))
                         Text(
                             if (searching) "Looking for Nova and Sunshine on your network…" else "PCs on your network. Pair once, then play from the library.",
@@ -425,15 +425,12 @@ fun PairScreen(container: AppContainer, nav: Navigator, hostId: String) {
                         }
                     }
                     Spacer(Modifier.height(s.dp(28)))
-                    // Before pairing Nebula can't tell Nova from Sunshine (the probe needs the pairing).
+                    // Before pairing Nebula can't tell Nova from Sunshine (the probe needs the pairing); both use this address.
                     Steps(
-                        if (host?.isNova == true) listOf(
-                            "On your PC, open Nova's web UI and go to Pair a device.",
-                            "Enter this PIN. Nova fills in this device's name for you.",
-                            "Keep this screen open. It moves on by itself.",
-                        ) else listOf(
-                            "On your PC, open its streaming host's web UI: Pair a device in Nova, or the PIN tab in Sunshine.",
-                            "Enter this PIN there.",
+                        listOf(
+                            "On the PC, open https://localhost:47990 in a browser. A warning about the certificate is normal: continue anyway.",
+                            if (host?.isNova == true) "Sign in, go to Pair a device and enter this PIN."
+                            else "Sign in and enter this PIN: under Pair a device in Nova, or under PIN in Sunshine.",
                             "Keep this screen open. It moves on by itself, or gives up after 2 minutes.",
                         ),
                     )

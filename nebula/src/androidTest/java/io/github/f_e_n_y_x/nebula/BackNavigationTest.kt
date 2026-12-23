@@ -60,7 +60,7 @@ class BackNavigationTest {
     }
 
     @Test fun backFromHostsReturnsToLibrary() {
-        openTab("Hosts")
+        openTab("PCs")
         waitFor("Add a PC by address")
         back()
         assertOnLibrary()

@@ -262,7 +262,7 @@ private fun Header(mode: DisplayMode, stats: StreamStats?) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(s.dp(8)), verticalArrangement = Arrangement.spacedBy(s.dp(6))) {
             Pill(if (stats != null) "● Live" else "Connecting…", color = if (stats != null) NebulaColors.success else NebulaColors.textSecondary, background = if (stats != null) NebulaColors.successTint else NebulaColors.raised)
             Pill(
-                if (mode == DisplayMode.VIRTUAL) "Virtual display" else "Desktop (Mirror)",
+                modeShort(mode),
                 color = NebulaColors.accentText, background = NebulaColors.accentTint,
             )
             stats?.let { Pill("${it.resolution} · ${it.codec}", color = NebulaColors.textSecondary, background = NebulaColors.raised) }

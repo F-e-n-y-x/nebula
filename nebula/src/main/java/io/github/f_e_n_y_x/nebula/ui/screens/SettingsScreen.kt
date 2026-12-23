@@ -499,7 +499,7 @@ private fun StreamSection(st: StreamSettings, update: ((StreamSettings) -> Strea
         }
         if (editCustom) CustomResolutionsDialog(onDismiss = { editCustom = false })
         Setting("Default screen for games", "Used until you choose per game on its page.") {
-            Segmented(listOf("Virtual display" to DisplayMode.VIRTUAL, "Desktop" to DisplayMode.MIRROR), st.defaultMode) { m -> update { it.copy(defaultMode = m) } }
+            Segmented(listOf("Virtual display" to DisplayMode.VIRTUAL, "PC's screen" to DisplayMode.MIRROR), st.defaultMode) { m -> update { it.copy(defaultMode = m) } }
         }
     }
 }
@@ -610,7 +610,7 @@ private fun LibrarySection(vm: SettingsViewModel) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(s.dp(10)), verticalArrangement = Arrangement.spacedBy(s.dp(10))) {
             NebulaButton("Clear cache", onClick = { confirmClear = true }, style = ButtonStyle.Secondary, icon = Icons.Outlined.DeleteSweep)
             NebulaButton(
-                host?.let { "Refresh from ${it.name}" } ?: "Refresh from host", onClick = { vm.refreshHost() },
+                host?.let { "Refresh from ${it.name}" } ?: "Refresh from PC", onClick = { vm.refreshHost() },
                 style = ButtonStyle.Secondary, icon = Icons.Outlined.Refresh,
             )
         }
