@@ -1,4 +1,4 @@
-// Ported unchanged from V+ (app/src/main/java/com/limelight/framegen/FramegenAdaptiveController.kt) so the engine owns it.
+// Ported from V+ (changed: a PC that sends fewer frames is not a network or device problem) (app/src/main/java/com/limelight/framegen/FramegenAdaptiveController.kt) so the engine owns it.
 package io.github.fenyx.nebula.engine.framegen
 
 import com.limelight.LimeLog
@@ -37,6 +37,8 @@ class FramegenAdaptiveController {
     @Volatile
     var activePresentationFps: Int = 0
         private set
+
+    internal val modeName: String get() = mode.name
 
     fun configure(config: Config) {
         this.config = config
@@ -99,7 +101,8 @@ class FramegenAdaptiveController {
 
     private fun chooseMode(config: Config, performanceInfo: PerformanceInfo): Mode {
         val inputFps = config.inputFps.toFloat()
-        val renderedRatio = performanceInfo.renderedFps.ratioTo(inputFps)
+        // Against what arrived, not what was asked for: the PC sends fewer frames for a still screen or a slow game.
+        val renderedRatio = performanceInfo.renderedFps.ratioTo(minOf(performanceInfo.receivedFps, inputFps))
         val receivedRatio = performanceInfo.receivedFps.ratioTo(inputFps)
         val rttMs = (performanceInfo.rttInfo shr 32).toInt().coerceAtLeast(0)
         val localWorkMs = performanceInfo.decodeTimeMs + performanceInfo.renderingLatencyMs
@@ -108,8 +111,7 @@ class FramegenAdaptiveController {
         val fastLossActive = fastLossHoldWindows > 0
         val metricNetworkPressure =
             performanceInfo.lostFrameRate >= LOSS_MILD_PERCENT ||
-                (rttMs >= RTT_HIGH_MS && receivedRatio > 0f && receivedRatio < LOSS_RECEIVED_RATIO) ||
-                (receivedRatio > 0f && receivedRatio < LOSS_RECEIVED_RATIO && renderedRatio >= receivedRatio * 0.9f)
+                (rttMs >= RTT_HIGH_MS && receivedRatio > 0f && receivedRatio < LOSS_RECEIVED_RATIO)
         val networkPressure = metricNetworkPressure || fastLossActive
 
         if (metricNetworkPressure) {

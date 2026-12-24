@@ -43,6 +43,15 @@ class ThermalGuardTest {
         assertTrue(d is GuardDecision.TurnOff && d.cause == GuardDecision.Cause.SLOW)
     }
 
+    @Test fun `a still screen or a slow game doesn't count as slow`() {
+        assertEquals(120, expectedPresentedFps(120, 60, receivedFps = 60f))
+        assertEquals(120, expectedPresentedFps(120, 60, receivedFps = 61f))
+        assertEquals(60, expectedPresentedFps(120, 60, receivedFps = 30f))
+        assertEquals("nothing measured yet", 120, expectedPresentedFps(120, 60, receivedFps = 0f))
+        val still = sample(fps = 59f).copy(targetFps = expectedPresentedFps(120, 60, 30f))
+        assertEquals(GuardDecision.Keep, ThermalGuard().feed(60, still))
+    }
+
     @Test fun `LSFG over budget counts as slow`() {
         val g = ThermalGuard()
         g.feed(5, sample())
