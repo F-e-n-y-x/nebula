@@ -1,1 +1,2 @@
-Static libraries were built from https://github.com/cgutman/moonlight-mobile-deps using AppVeyor CI 
+openssl: libcrypto 3.5.10 (3.5 is supported until April 2030), built by build-openssl.sh with NDK 28
+Other static libraries were built from https://github.com/cgutman/moonlight-mobile-deps using AppVeyor CI
