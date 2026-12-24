@@ -6,14 +6,13 @@ import io.github.f_e_n_y_x.nebula.domain.model.GameKind
 import io.github.f_e_n_y_x.nebula.domain.model.Host
 import kotlinx.coroutines.flow.Flow
 
-/** The home screen the user picked in Settings → Library. [AUTO] picks per device and orientation. */
+/** The home screen the user picked in Settings → Library. */
 enum class HomeStyle(val label: String) {
-    AUTO("Auto"),
     SPOTLIGHT("Spotlight"),
     SHELF("Shelf"),
 }
 
-/** What the home screen actually draws, after [HomeStyle.AUTO] and the form factor are resolved. */
+/** What the home screen actually draws, after the form factor is resolved. */
 enum class HomeLayout {
     /** Compose-for-TV immersive home: hero backdrop and rows (Continue, Recently played, All games, Hosts). */
     TV_SPOTLIGHT,
@@ -23,7 +22,7 @@ enum class HomeLayout {
     SPOTLIGHT_PORTRAIT,
     /** Shelf (B) on a landscape phone, tablet or TV: rail, continue cards, poster shelf. */
     SHELF_WIDE,
-    /** Shelf (B) held upright: host card, continue card, poster grid. */
+    /** Shelf (B) held upright: continue card, poster grid. */
     SHELF_PORTRAIT,
     ;
 
@@ -31,19 +30,11 @@ enum class HomeLayout {
 }
 
 object ResolveHomeLayout {
-    /**
-     * What Auto means (owner's decision, 2026-09-27): Spotlight on TV and in landscape, Shelf when the
-     * phone or tablet is held upright, where a scrolling shelf fits the tall screen better.
-     */
-    fun autoStyle(isTv: Boolean, isLandscape: Boolean): HomeStyle =
-        if (isTv || isLandscape) HomeStyle.SPOTLIGHT else HomeStyle.SHELF
-
     operator fun invoke(style: HomeStyle, isTv: Boolean, isLandscape: Boolean): HomeLayout {
-        val effective = if (style == HomeStyle.AUTO) autoStyle(isTv, isLandscape) else style
         val wide = isTv || isLandscape
-        return when (effective) {
+        return when (style) {
             HomeStyle.SHELF -> if (wide) HomeLayout.SHELF_WIDE else HomeLayout.SHELF_PORTRAIT
-            else -> when {
+            HomeStyle.SPOTLIGHT -> when {
                 isTv -> HomeLayout.TV_SPOTLIGHT
                 isLandscape -> HomeLayout.SPOTLIGHT_WIDE
                 else -> HomeLayout.SPOTLIGHT_PORTRAIT
@@ -73,6 +64,7 @@ data class RecentPlay(
 data class ContinueItem(val game: Game, val mode: DisplayMode?, val playedAtMs: Long?)
 
 interface LauncherRepository {
+    /** Spotlight until the user picks Shelf (also for the removed "Auto" of older versions). */
     val homeStyle: Flow<HomeStyle>
     suspend fun setHomeStyle(style: HomeStyle)
     /** Newest first, at most [RecentGames.MAX_STORED]. */
