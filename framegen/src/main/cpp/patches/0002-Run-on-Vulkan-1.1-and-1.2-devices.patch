@@ -1,0 +1,542 @@
+From: Fenyx <ayushsoni2911@gmail.com>
+Subject: [PATCH] Run on Vulkan 1.1 and 1.2 devices
+
+The engine assumed Vulkan 1.3. On an Adreno 710 with a Vulkan 1.1 driver it
+crashed on its first frame, calling address 0:
+- vkCmdPipelineBarrier2 is not there before 1.3: record the same barriers
+  with vkCmdPipelineBarrier.
+- Only pass feature structs the device knows, and only ask for features it
+  has. The timeline semaphores and synchronization2 were never needed.
+- The translated shaders are SPIR-V 1.6 with the Vulkan memory model.
+  Rewrite them to SPIR-V 1.3 with the GLSL450 model on these devices.
+- Enable shaderStorageImageWriteWithoutFormat, which the shaders use.
+---
+--- a/framegen/v3.1_src/context.cpp
++++ b/framegen/v3.1_src/context.cpp
+@@ -66,15 +66,7 @@
+ 
+ void emit_external_barriers(const Core::CommandBuffer& buf,
+         const std::vector<VkImageMemoryBarrier2>& barriers) {
+-    if (barriers.empty())
+-        return;
+-
+-    const VkDependencyInfo dependencyInfo{
+-        .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+-        .imageMemoryBarrierCount = static_cast<uint32_t>(barriers.size()),
+-        .pImageMemoryBarriers = barriers.data(),
+-    };
+-    vkCmdPipelineBarrier2(buf.handle(), &dependencyInfo);
++    LSFG::Utils::imageBarriers(buf.handle(), barriers);
+ }
+ 
+ } // namespace
+--- a/framegen/v3.1p_src/context.cpp
++++ b/framegen/v3.1p_src/context.cpp
+@@ -67,15 +67,7 @@
+ 
+ void emit_external_barriers(const Core::CommandBuffer& buf,
+         const std::vector<VkImageMemoryBarrier2>& barriers) {
+-    if (barriers.empty())
+-        return;
+-
+-    const VkDependencyInfo dependencyInfo{
+-        .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+-        .imageMemoryBarrierCount = static_cast<uint32_t>(barriers.size()),
+-        .pImageMemoryBarriers = barriers.data(),
+-    };
+-    vkCmdPipelineBarrier2(buf.handle(), &dependencyInfo);
++    LSFG::Utils::imageBarriers(buf.handle(), barriers);
+ }
+ 
+ } // namespace
+--- a/framegen/src/core/device.cpp
++++ b/framegen/src/core/device.cpp
+@@ -189,44 +189,60 @@
+         enabledExtensions.push_back(VK_EXT_ROBUSTNESS_2_EXTENSION_NAME);
+     }
+ 
+-    // Probe FP16 support on this physical device. The LSFG-Android port can
+-    // load precompiled SPIR-V FP16 shader variants from Lossless.dll (resource
+-    // IDs 304..351) which carry `OpCapability Float16`. Vulkan rejects those at
+-    // vkCreateShaderModule time unless the device was created with the
+-    // shaderFloat16 feature explicitly enabled. We probe and unconditionally
+-    // enable it when supported — there's no downside on FP32-only sessions and
+-    // it lets the FP16 path "just work" when the user toggles it on.
++    // The translated shaders are SPIR-V 1.6 with the Vulkan memory model. A device without either gets
++    // SPIR-V 1.3 instead. Feature structs may only be passed to a device that knows them.
++    VkPhysicalDeviceProperties properties{};
++    vkGetPhysicalDeviceProperties(*physicalDevice, &properties);
++    const bool hasVulkan12 = properties.apiVersion >= VK_API_VERSION_1_2;
++    const bool hasFloat16Ext =
++        hasExtension(availableExtensions, VK_KHR_SHADER_FLOAT16_INT8_EXTENSION_NAME);
++
++    VkPhysicalDeviceVulkanMemoryModelFeatures memoryModelProbe{
++        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_MEMORY_MODEL_FEATURES,
++    };
++    // Lossless.dll also holds half precision shaders, which need this feature enabled.
+     VkPhysicalDeviceShaderFloat16Int8Features fp16Probe{
+         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT16_INT8_FEATURES,
++        .pNext = hasVulkan12 ? &memoryModelProbe : nullptr,
+     };
+     VkPhysicalDeviceFeatures2 featsProbe{
+         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
+-        .pNext = &fp16Probe,
++        .pNext = hasVulkan12 || hasFloat16Ext ? &fp16Probe : nullptr,
+     };
+     vkGetPhysicalDeviceFeatures2(*physicalDevice, &featsProbe);
+     const bool hasFloat16 = fp16Probe.shaderFloat16 == VK_TRUE;
++    const bool needsSpirv13 = properties.apiVersion < VK_API_VERSION_1_3
++        || memoryModelProbe.vulkanMemoryModel != VK_TRUE;
++    if (hasFloat16 && !hasVulkan12)
++        enabledExtensions.push_back(VK_KHR_SHADER_FLOAT16_INT8_EXTENSION_NAME);
+ 
+     // create logical device
+     const float queuePriority{1.0F}; // highest priority
++    void* features{};
+     VkPhysicalDeviceRobustness2FeaturesEXT robustness2{
+         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ROBUSTNESS_2_FEATURES_EXT,
+         .nullDescriptor = VK_TRUE,
+     };
+-    VkPhysicalDeviceVulkan13Features features13{
+-        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
+-        .pNext = hasNullDescriptor ? &robustness2 : nullptr,
+-        .synchronization2 = VK_TRUE
+-    };
+-    // shaderFloat16 is exposed in core Vulkan 1.2 — same struct we already
+-    // chain. Setting it conditionally avoids regressing devices that don't
+-    // advertise the feature (the validation layers reject create_device when
+-    // requested features are unsupported).
+-    VkPhysicalDeviceVulkan12Features features12{
+-        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
+-        .pNext = &features13,
+-        .shaderFloat16 = hasFloat16 ? VK_TRUE : VK_FALSE,
+-        .timelineSemaphore = VK_TRUE,
+-        .vulkanMemoryModel = VK_TRUE
++    if (hasNullDescriptor)
++        features = &robustness2;
++    VkPhysicalDeviceShaderFloat16Int8Features float16{
++        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT16_INT8_FEATURES,
++        .pNext = features,
++        .shaderFloat16 = VK_TRUE,
++    };
++    if (hasFloat16)
++        features = &float16;
++    VkPhysicalDeviceVulkanMemoryModelFeatures memoryModel{
++        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_MEMORY_MODEL_FEATURES,
++        .pNext = features,
++        .vulkanMemoryModel = VK_TRUE,
++    };
++    if (!needsSpirv13)
++        features = &memoryModel;
++    // The shaders write to images without naming the format.
++    const VkPhysicalDeviceFeatures coreFeatures{
++        .shaderStorageImageWriteWithoutFormat =
++            featsProbe.features.shaderStorageImageWriteWithoutFormat,
+     };
+     const VkDeviceQueueCreateInfo computeQueueDesc{
+         .sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,
+@@ -236,11 +252,12 @@
+     };
+     const VkDeviceCreateInfo deviceCreateInfo{
+         .sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
+-        .pNext = &features12,
++        .pNext = features,
+         .queueCreateInfoCount = 1,
+         .pQueueCreateInfos = &computeQueueDesc,
+         .enabledExtensionCount = static_cast<uint32_t>(enabledExtensions.size()),
+-        .ppEnabledExtensionNames = enabledExtensions.data()
++        .ppEnabledExtensionNames = enabledExtensions.data(),
++        .pEnabledFeatures = &coreFeatures
+     };
+     VkDevice deviceHandle{};
+     res = vkCreateDevice(*physicalDevice, &deviceCreateInfo, nullptr, &deviceHandle);
+@@ -258,6 +275,7 @@
+     this->computeFamilyIdx = *computeFamilyIdx;
+     this->physicalDevice = *physicalDevice;
+     this->nullDescriptorSupported = hasNullDescriptor;
++    this->spirv13Needed = needsSpirv13;
+     this->device = std::shared_ptr<VkDevice>(
+         new VkDevice(deviceHandle),
+         [](VkDevice* device) {
+--- /dev/null
++++ b/framegen/src/core/spirv_compat.cpp
+@@ -0,0 +1,221 @@
++#include "core/spirv_compat.hpp"
++
++#include <algorithm>
++#include <cstddef>
++#include <cstdint>
++#include <initializer_list>
++#include <map>
++#include <stdexcept>
++#include <string>
++#include <unordered_map>
++#include <unordered_set>
++#include <utility>
++#include <vector>
++
++namespace {
++
++constexpr uint32_t MAGIC = 0x07230203;
++constexpr uint32_t VERSION_1_3 = 0x00010300;
++constexpr size_t HEADER_WORDS = 5;
++
++enum Op : uint32_t {
++    OpMemoryModel = 14, OpEntryPoint = 15, OpCapability = 17, OpTypeBool = 20, OpTypeVector = 23, OpConstant = 43, OpFunction = 54,
++    OpVariable = 59, OpLoad = 61, OpStore = 62, OpCopyMemory = 63, OpCopyMemorySized = 64,
++    OpCompositeConstruct = 80, OpImageSampleImplicitLod = 87, OpImageRead = 98, OpImageWrite = 99,
++    OpSelect = 169, OpControlBarrier = 224, OpMemoryBarrier = 225,
++    OpAtomicLoad = 227, OpAtomicStore = 228, OpAtomicExchange = 229, OpAtomicCompareExchange = 230,
++    OpAtomicIIncrement = 232, OpAtomicXor = 242,
++    OpImageSparseSampleImplicitLod = 305, OpImageSparseRead = 320, OpCopyLogical = 400,
++};
++
++constexpr uint32_t CAPABILITY_VULKAN_MEMORY_MODEL = 5345;
++constexpr uint32_t CAPABILITY_VULKAN_MEMORY_MODEL_DEVICE_SCOPE = 5346;
++constexpr uint32_t MEMORY_MODEL_GLSL450 = 1;
++constexpr uint32_t MEMORY_MODEL_VULKAN = 3;
++constexpr uint32_t STORAGE_INPUT = 1;
++constexpr uint32_t STORAGE_OUTPUT = 3;
++
++constexpr uint32_t MEMORY_ALIGNED = 0x2;
++constexpr uint32_t MEMORY_MAKE_AVAILABLE = 0x8;
++constexpr uint32_t MEMORY_MAKE_VISIBLE = 0x10;
++constexpr uint32_t MEMORY_NON_PRIVATE = 0x20;
++constexpr uint32_t IMAGE_MAKE_AVAILABLE = 0x100;
++constexpr uint32_t IMAGE_MAKE_VISIBLE = 0x200;
++constexpr uint32_t IMAGE_NEWER = 0x7C00; // non-private, volatile, sign/zero extend, nontemporal
++constexpr uint32_t IMAGE_OFFSETS = 0x10000;
++constexpr uint32_t SEMANTICS_NEWER = 0xF000; // output memory, make available/visible, volatile
++
++[[noreturn]] void fail(const std::string& what) {
++    throw std::runtime_error("Can't use this shader on Vulkan 1.1: " + what);
++}
++
++struct Instruction {
++    uint32_t op;
++    std::vector<uint32_t> words; // without the first word
++};
++
++/// Drop the memory operands SPIR-V 1.3 lacks. They sit at the end of the instruction.
++void fixMemoryOperands(Instruction& in, size_t at) {
++    if (in.words.size() <= at) return;
++    const uint32_t mask = in.words[at];
++    size_t next = at + 1;
++    std::vector<uint32_t> kept;
++    if (mask & MEMORY_ALIGNED) kept.push_back(in.words.at(next++));
++    if (mask & MEMORY_MAKE_AVAILABLE) next++;
++    if (mask & MEMORY_MAKE_VISIBLE) next++;
++    if (next != in.words.size()) fail("unknown memory operands");
++    const uint32_t left = mask & ~(MEMORY_MAKE_AVAILABLE | MEMORY_MAKE_VISIBLE | MEMORY_NON_PRIVATE);
++    in.words.resize(at);
++    if (left == 0) return;
++    in.words.push_back(left);
++    in.words.insert(in.words.end(), kept.begin(), kept.end());
++}
++
++/// The same for image operands; the newer ones with an argument come last.
++void fixImageOperands(Instruction& in, size_t at) {
++    if (in.words.size() <= at) return;
++    const uint32_t mask = in.words[at];
++    const size_t scopes = ((mask & IMAGE_MAKE_AVAILABLE) ? 1 : 0) + ((mask & IMAGE_MAKE_VISIBLE) ? 1 : 0);
++    if ((mask & IMAGE_OFFSETS) || in.words.size() < at + 1 + scopes) fail("unknown image operands");
++    in.words.resize(in.words.size() - scopes);
++    in.words[at] = mask & ~(IMAGE_MAKE_AVAILABLE | IMAGE_MAKE_VISIBLE | IMAGE_NEWER);
++    if (in.words[at] == 0) in.words.resize(at);
++}
++
++/// Index of the image operand mask, or 0 when the instruction has none.
++size_t imageOperandsAt(uint32_t op) {
++    if (op == OpImageWrite) return 3;
++    const bool sparse = op >= OpImageSparseSampleImplicitLod && op <= OpImageSparseRead;
++    if (op == OpImageSparseRead) return 4;
++    const uint32_t plain = sparse ? op - OpImageSparseSampleImplicitLod + OpImageSampleImplicitLod : op;
++    switch (plain) {
++        case 87: case 88: case 91: case 92: case 95: case OpImageRead: return 4;
++        case 89: case 90: case 93: case 94: case 96: case 97: return 5;
++        default: return 0;
++    }
++}
++
++/// Indices of the memory semantics ids of a barrier or atomic.
++std::vector<size_t> semanticsAt(uint32_t op) {
++    if (op == OpControlBarrier) return {2};
++    if (op == OpMemoryBarrier) return {1};
++    if (op == OpAtomicStore) return {2};
++    if (op == OpAtomicCompareExchange) return {4, 5};
++    if (op == OpAtomicLoad || op == OpAtomicExchange || (op >= OpAtomicIIncrement && op <= OpAtomicXor)) return {4};
++    return {};
++}
++
++} // namespace
++
++std::vector<uint32_t> LSFG::Core::toSpirv13(const std::vector<uint32_t>& code) {
++    if (code.size() < HEADER_WORDS || code[0] != MAGIC) fail("not SPIR-V");
++    if (code[1] <= VERSION_1_3) return code;
++
++    std::vector<Instruction> body;
++    for (size_t i = HEADER_WORDS; i < code.size();) {
++        const uint32_t count = code[i] >> 16;
++        if (count == 0 || i + count > code.size()) fail("broken instruction");
++        body.push_back({code[i] & 0xFFFF, {code.begin() + static_cast<std::ptrdiff_t>(i) + 1,
++                                           code.begin() + static_cast<std::ptrdiff_t>(i + count)}});
++        i += count;
++    }
++
++    uint32_t bound = code[3];
++    std::unordered_map<uint32_t, uint32_t> storage; // variable -> storage class
++    std::unordered_map<uint32_t, std::pair<uint32_t, uint32_t>> constants; // id -> type, value
++    for (const auto& in : body) {
++        if (in.op == OpVariable) storage[in.words.at(1)] = in.words.at(2);
++        if (in.op == OpConstant && in.words.size() == 3) constants[in.words[1]] = {in.words[0], in.words[2]};
++    }
++
++    // Barriers name their semantics through a constant, which other code may share: add new ones.
++    std::map<uint32_t, uint32_t> replaced; // constant -> its 1.3 version
++    std::vector<Instruction> added;
++    for (auto& in : body) {
++        for (const size_t at : semanticsAt(in.op)) {
++            uint32_t& id = in.words.at(at);
++            const auto constant = constants.find(id);
++            if (constant == constants.end()) fail("memory semantics that aren't constant");
++            const auto [type, value] = constant->second;
++            if ((value & SEMANTICS_NEWER) == 0) continue;
++            const auto [entry, isNew] = replaced.try_emplace(id, bound);
++            if (isNew) added.push_back({OpConstant, {type, bound++, value & ~SEMANTICS_NEWER}});
++            id = entry->second;
++        }
++    }
++
++    // Before 1.4 a vector select needs a condition per component.
++    uint32_t boolType{};
++    std::unordered_map<uint32_t, uint32_t> vectors; // type -> components
++    std::map<uint32_t, uint32_t> boolVectors; // components -> type
++    std::unordered_set<uint32_t> bools; // values
++    for (const auto& in : body) {
++        if (in.op == OpTypeBool) boolType = in.words.at(0);
++        else if (in.op == OpTypeVector) {
++            vectors[in.words.at(0)] = in.words.at(2);
++            if (boolType != 0 && in.words[1] == boolType) boolVectors[in.words[2]] = in.words[0];
++        } else if (boolType != 0 && in.words.size() >= 2 && in.words[0] == boolType) bools.insert(in.words[1]);
++    }
++    std::vector<Instruction> selects; // the added conditions, in order
++    for (auto& in : body) {
++        if (in.op != OpSelect) continue;
++        const auto vector = vectors.find(in.words.at(0));
++        uint32_t& condition = in.words.at(2);
++        if (vector == vectors.end() || !bools.contains(condition)) continue;
++        const uint32_t components = vector->second;
++        const auto [type, isNew] = boolVectors.try_emplace(components, bound);
++        if (isNew) added.push_back({OpTypeVector, {bound++, boolType, components}});
++        Instruction wide{OpCompositeConstruct, {type->second, bound}};
++        wide.words.insert(wide.words.end(), components, condition);
++        condition = bound++;
++        selects.push_back(std::move(wide));
++    }
++
++    std::vector<uint32_t> out{code[0], VERSION_1_3, code[2], bound, code[4]};
++    out.reserve(code.size() + added.size() * 4 + selects.size() * 7);
++    size_t nextSelect = 0;
++    const auto emit = [&out](const Instruction& in) {
++        out.push_back(static_cast<uint32_t>(in.words.size() + 1) << 16 | in.op);
++        out.insert(out.end(), in.words.begin(), in.words.end());
++    };
++    bool inFunctions = false;
++    for (auto& in : body) {
++        switch (in.op) {
++            case OpCapability:
++                if (in.words.at(0) == CAPABILITY_VULKAN_MEMORY_MODEL ||
++                    in.words.at(0) == CAPABILITY_VULKAN_MEMORY_MODEL_DEVICE_SCOPE) continue;
++                break;
++            case OpMemoryModel:
++                if (in.words.at(1) == MEMORY_MODEL_VULKAN) in.words[1] = MEMORY_MODEL_GLSL450;
++                break;
++            case OpEntryPoint: {
++                // Model, function, name, then the variables; before 1.4 only inputs and outputs belong there.
++                size_t names = 2;
++                while (names < in.words.size() && (in.words[names] >> 24) != 0) names++;
++                if (++names > in.words.size()) fail("broken entry point");
++                in.words.erase(std::remove_if(in.words.begin() + static_cast<std::ptrdiff_t>(names), in.words.end(),
++                    [&storage](uint32_t id) {
++                        return storage[id] != STORAGE_INPUT && storage[id] != STORAGE_OUTPUT;
++                    }), in.words.end());
++                break;
++            }
++            case OpLoad: fixMemoryOperands(in, 3); break;
++            case OpStore: fixMemoryOperands(in, 2); break;
++            case OpCopyMemory: fixMemoryOperands(in, 2); break;
++            case OpCopyMemorySized: fixMemoryOperands(in, 3); break;
++            case OpSelect:
++                if (nextSelect < selects.size() && selects[nextSelect].words[1] == in.words.at(2))
++                    emit(selects[nextSelect++]);
++                break;
++            case OpFunction:
++                if (!inFunctions) for (const auto& constant : added) emit(constant);
++                inFunctions = true;
++                break;
++            default:
++                if (in.op >= OpCopyLogical && in.op <= OpCopyLogical + 3) fail("an instruction from SPIR-V 1.4");
++                if (const size_t at = imageOperandsAt(in.op)) fixImageOperands(in, at);
++        }
++        emit(in);
++    }
++    return out;
++}
+--- a/framegen/src/core/shadermodule.cpp
++++ b/framegen/src/core/shadermodule.cpp
+@@ -3,12 +3,14 @@
+ 
+ #include "core/shadermodule.hpp"
+ #include "core/device.hpp"
++#include "core/spirv_compat.hpp"
+ #include "common/exception.hpp"
+ 
+ #include <vector>
+ #include <cstdint>
+ #include <utility>
+ #include <cstddef>
++#include <cstring>
+ #include <memory>
+ 
+ using namespace LSFG::Core;
+@@ -16,11 +18,14 @@
+ ShaderModule::ShaderModule(const Core::Device& device, const std::vector<uint8_t>& code,
+         const std::vector<std::pair<size_t, VkDescriptorType>>& descriptorTypes) {
+     // create shader module
+-    const uint8_t* data_ptr = code.data();
++    std::vector<uint32_t> words(code.size() / sizeof(uint32_t));
++    std::memcpy(words.data(), code.data(), words.size() * sizeof(uint32_t));
++    if (device.needsSpirv13())
++        words = toSpirv13(words);
+     const VkShaderModuleCreateInfo createInfo{
+         .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+-        .codeSize = code.size(),
+-        .pCode = reinterpret_cast<const uint32_t*>(data_ptr)
++        .codeSize = words.size() * sizeof(uint32_t),
++        .pCode = words.data()
+     };
+     VkShaderModule shaderModuleHandle{};
+     auto res = vkCreateShaderModule(device.handle(), &createInfo, nullptr, &shaderModuleHandle);
+--- a/framegen/src/common/utils.cpp
++++ b/framegen/src/common/utils.cpp
+@@ -63,13 +63,39 @@
+     return *this;
+ }
+ 
++void Utils::imageBarriers(VkCommandBuffer buffer, const std::vector<VkImageMemoryBarrier2>& barriers) {
++    if (barriers.empty())
++        return;
++
++    // The stages and accesses used here have the same bits in both versions.
++    VkPipelineStageFlags srcStages{};
++    VkPipelineStageFlags dstStages{};
++    std::vector<VkImageMemoryBarrier> converted;
++    converted.reserve(barriers.size());
++    for (const auto& barrier : barriers) {
++        srcStages |= static_cast<VkPipelineStageFlags>(barrier.srcStageMask);
++        dstStages |= static_cast<VkPipelineStageFlags>(barrier.dstStageMask);
++        converted.emplace_back(VkImageMemoryBarrier{
++            .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
++            .srcAccessMask = static_cast<VkAccessFlags>(barrier.srcAccessMask),
++            .dstAccessMask = static_cast<VkAccessFlags>(barrier.dstAccessMask),
++            .oldLayout = barrier.oldLayout,
++            .newLayout = barrier.newLayout,
++            .srcQueueFamilyIndex = barrier.srcQueueFamilyIndex,
++            .dstQueueFamilyIndex = barrier.dstQueueFamilyIndex,
++            .image = barrier.image,
++            .subresourceRange = barrier.subresourceRange
++        });
++    }
++    vkCmdPipelineBarrier(buffer,
++        srcStages != 0 ? srcStages : VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
++        dstStages != 0 ? dstStages : VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
++        0, 0, nullptr, 0, nullptr,
++        static_cast<uint32_t>(converted.size()), converted.data());
++}
++
+ void BarrierBuilder::build() const {
+-    const VkDependencyInfo dependencyInfo = {
+-        .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+-        .imageMemoryBarrierCount = static_cast<uint32_t>(this->barriers.size()),
+-        .pImageMemoryBarriers = this->barriers.data()
+-    };
+-    vkCmdPipelineBarrier2(this->commandBuffer->handle(), &dependencyInfo);
++    imageBarriers(this->commandBuffer->handle(), this->barriers);
+ }
+ 
+ void Utils::uploadImage(const Core::Device& device, const Core::CommandPool& commandPool,
+@@ -163,13 +189,8 @@
+             .layerCount = 1
+         }
+     };
+-    const VkDependencyInfo dependencyInfo = {
+-        .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+-        .imageMemoryBarrierCount = 1,
+-        .pImageMemoryBarriers = &barrier
+-    };
+     image.setLayout(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+-    vkCmdPipelineBarrier2(cmdBuf.handle(), &dependencyInfo);
++    imageBarriers(cmdBuf.handle(), {barrier});
+ 
+     const float clearValue = white ? 1.0F : 0.0F;
+     const VkClearColorValue clearColor = {{ clearValue, clearValue, clearValue, clearValue }};
+--- a/framegen/include/core/device.hpp
++++ b/framegen/include/core/device.hpp
+@@ -41,6 +41,9 @@
+         /// Valid sampled image used for optional bindings when nullDescriptor is absent.
+         [[nodiscard]] const Image& getFallbackDescriptorImage() const;
+ 
++        /// Whether shaders must be rewritten because the device lacks Vulkan 1.3.
++        [[nodiscard]] bool needsSpirv13() const { return this->spirv13Needed; }
++
+         // Trivially copyable, moveable and destructible
+         Device(const Core::Device&) noexcept = default;
+         Device& operator=(const Core::Device&) noexcept = default;
+@@ -55,6 +58,7 @@
+ 
+         VkQueue computeQueue{};
+         bool nullDescriptorSupported{false};
++        bool spirv13Needed{false};
+         std::shared_ptr<Image> fallbackDescriptorImage;
+     };
+ 
+--- /dev/null
++++ b/framegen/include/core/spirv_compat.hpp
+@@ -0,0 +1,22 @@
++#pragma once
++
++#include <cstdint>
++#include <vector>
++
++namespace LSFG::Core {
++
++    ///
++    /// Rewrite a SPIR-V 1.6 compute shader for a device without Vulkan 1.3.
++    ///
++    /// The DXBC translator writes SPIR-V 1.6 with the Vulkan memory model. Vulkan 1.1
++    /// takes SPIR-V 1.3 at most, so this uses the GLSL450 memory model instead, which
++    /// gives the same guarantees for what the translator emits.
++    ///
++    /// @param code SPIR-V words.
++    /// @return SPIR-V 1.3 words.
++    ///
++    /// @throws std::runtime_error if the code is malformed or uses something 1.3 can't express.
++    ///
++    std::vector<uint32_t> toSpirv13(const std::vector<uint32_t>& code);
++
++}
+--- a/framegen/include/common/utils.hpp
++++ b/framegen/include/common/utils.hpp
+@@ -20,6 +20,12 @@
+ namespace LSFG::Utils {
+ 
+     ///
++    /// Record image barriers with the Vulkan 1.0 call: vkCmdPipelineBarrier2 needs Vulkan 1.3,
++    /// and calling it on an older device jumps to address 0.
++    ///
++    void imageBarriers(VkCommandBuffer buffer, const std::vector<VkImageMemoryBarrier2>& barriers);
++
++    ///
+     /// Insert memory barriers for images in a command buffer.
+     ///
+     /// @throws std::logic_error if the command buffer is not in Recording state

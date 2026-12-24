@@ -31,6 +31,7 @@ data class SelfTestRaw(
     val caps: String?,
     val dllProbe: String?,
     val benchmark: String?,
+    val lighterBenchmark: String? = null,
 )
 
 /**
@@ -62,7 +63,7 @@ class SelfTestMachine(
     }
 
     fun done(raw: SelfTestRaw): SelfTestState = finish {
-        SelfTestEvaluator.evaluate(raw.env, raw.caps, raw.dllProbe, raw.benchmark, fingerprint, now())
+        SelfTestEvaluator.evaluate(raw.env, raw.caps, raw.dllProbe, raw.benchmark, fingerprint, now(), lighterBenchmark = raw.lighterBenchmark)
     }
 
     /** The test process died during the current stage (typically a driver crash); [death] says why, if known. */
@@ -160,7 +161,7 @@ object FramegenSelfTestRunner {
     private var current: Run? = null
 
     /** Engine revision that the report's fingerprint includes; bump when the native pipeline changes. */
-    const val NATIVE_REVISION = "nebula-fg-3"
+    const val NATIVE_REVISION = "nebula-fg-4"
 
     /** Pause between the end of a stream and a queued check, so the decoder and GPU are released. */
     private const val AFTER_STREAM_DELAY_MS = 2_000L
@@ -244,10 +245,17 @@ object FramegenSelfTestRunner {
         val h = (w.toLong() * request.height.coerceAtLeast(1) / request.width.coerceAtLeast(1)).toInt().coerceAtLeast(64)
         fun finish(s: SelfTestState) {
             if (current !== run) return
+            if (s is SelfTestState.Done) {
+                val edit = prefs.edit().putString(FramegenKeys.SELF_TEST_REPORT, s.report.toJson())
+                if (s.report.needsLighter) {
+                    edit.putBoolean(FramegenKeys.PERFORMANCE_MODE, true)
+                        .putInt(FramegenKeys.FLOW_SCALE, minOf(config.flowScalePercent, FramegenConfig.LIGHTER_FLOW_SCALE))
+                }
+                edit.apply()
+            }
             _state.value = s
             if (s is SelfTestState.Done) {
                 current = null
-                prefs.edit().putString(FramegenKeys.SELF_TEST_REPORT, s.report.toJson()).apply()
                 log(s.report)
                 main.removeCallbacksAndMessages(TIMEOUT_TOKEN)
                 run.connection?.let { c -> runCatching { app.unbindService(c) } }
@@ -352,5 +360,6 @@ object FramegenSelfTestRunner {
         caps = getString(FramegenSelfTestService.KEY_CAPS),
         dllProbe = getString(FramegenSelfTestService.KEY_DLL_PROBE),
         benchmark = getString(FramegenSelfTestService.KEY_BENCHMARK),
+        lighterBenchmark = getString(FramegenSelfTestService.KEY_LIGHTER_BENCHMARK),
     )
 }

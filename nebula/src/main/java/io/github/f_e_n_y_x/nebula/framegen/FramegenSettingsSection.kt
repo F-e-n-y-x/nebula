@@ -188,7 +188,7 @@ fun FramegenSettingsSection() {
             }
             Slider(
                 "Flow scale", config.flowScalePercent, FramegenConfig.MIN_FLOW_SCALE..100, 5, "%",
-                help = "Resolution of the motion estimate. 100% is the tested default; lower is lighter but on Adreno often slower.",
+                help = "Resolution of the motion estimate. Lower is much lighter and a little less exact: try 50% when frames come too slowly.",
             ) { prefs.put(FramegenKeys.FLOW_SCALE, it) }
             ToggleRow(
                 "Performance mode",
