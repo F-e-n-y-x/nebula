@@ -359,7 +359,8 @@ private fun PortraitLibrary(
     val cols = if (compact) 3 else 5
     val side = s.dp(if (compact) 16 else 24)
     val start = LocalRailInset.current + side
-    val heroHeight = (LocalConfiguration.current.screenHeightDp * 0.58f).dp
+    // Low enough that two rows of posters show under it. It grows when the Now playing card needs room.
+    val heroHeight = (LocalConfiguration.current.screenHeightDp * 0.4f).dp
     LazyVerticalGrid(
         columns = GridCells.Fixed(cols),
         modifier = Modifier.fillMaxSize().background(NebulaColors.bg),
@@ -369,37 +370,43 @@ private fun PortraitLibrary(
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             // Full-bleed: the hero ignores the grid's side padding (and the rail) and runs under the status bar.
-            Box(Modifier.fillMaxWidth().bleed(start, side).height(heroHeight)) {
-                Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxWidth().bleed(start, side)) {
+                Box(Modifier.matchParentSize()) {
                     HeroBackdrop(focused)
                     Box(Modifier.fillMaxSize().heroTextScrim())
                     Box(Modifier.fillMaxWidth().statusBarScrim())
                 }
-                Column(Modifier.fillMaxWidth().statusBarsPadding().padding(top = s.dp(12), end = side)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Spacer(Modifier.weight(1f))
-                        HostChip(ui.host, onHosts)
+                Column(
+                    Modifier.fillMaxWidth().heightIn(min = heroHeight).statusBarsPadding().padding(top = s.dp(12), bottom = s.dp(4)),
+                    verticalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(end = side)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Spacer(Modifier.weight(1f))
+                            HostChip(ui.host, onHosts)
+                        }
+                        Spacer(Modifier.height(s.dp(10)))
+                        nowPlaying(Modifier.padding(start = start).fillMaxWidth(), compact)
+                        Spacer(Modifier.height(s.dp(16)))
                     }
-                    Spacer(Modifier.height(s.dp(10)))
-                    nowPlaying(Modifier.padding(start = start).fillMaxWidth(), false)
-                }
-                Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = start, end = side, bottom = s.dp(4))) {
-                    Text(heroEyebrow(focused, ui.host, ui.options.showPlaytime), style = t.eyebrow, color = NebulaColors.accentText)
-                    Spacer(Modifier.height(s.dp(8)))
-                    GameTitle(focused, maxHeight = s.dp(72), small = true)
-                    val meta = focused.metaLine()
-                    if (meta.isNotBlank()) {
+                    Column(Modifier.fillMaxWidth().padding(start = start, end = side)) {
+                        Text(heroEyebrow(focused, ui.host, ui.options.showPlaytime), style = t.eyebrow, color = NebulaColors.accentText)
                         Spacer(Modifier.height(s.dp(8)))
-                        Text(meta, style = t.secondary, color = NebulaColors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    Spacer(Modifier.height(s.dp(14)))
-                    Row(horizontalArrangement = Arrangement.spacedBy(s.dp(10)), verticalAlignment = Alignment.CenterVertically) {
-                        NebulaButton(
-                            text = HostGating.playAction(focused, ui.host).label, sublabel = modeLabel(ctx, ui.focusedMode, ui.settings, short = compact), icon = Icons.Rounded.PlayArrow,
-                            onClick = { onPlay(focused) }, modifier = Modifier.weight(1f),
-                        )
-                        NebulaButton(text = "Details", style = ButtonStyle.Secondary, onClick = { onDetails(focused) })
-                        FavouriteButton(focused.id in ui.favouriteIds, { onToggleFavourite(focused) })
+                        GameTitle(focused, maxHeight = s.dp(72), small = true)
+                        val meta = focused.metaLine()
+                        if (meta.isNotBlank()) {
+                            Spacer(Modifier.height(s.dp(8)))
+                            Text(meta, style = t.secondary, color = NebulaColors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Spacer(Modifier.height(s.dp(14)))
+                        Row(horizontalArrangement = Arrangement.spacedBy(s.dp(10)), verticalAlignment = Alignment.CenterVertically) {
+                            NebulaButton(
+                                text = HostGating.playAction(focused, ui.host).label, sublabel = modeLabel(ctx, ui.focusedMode, ui.settings, short = compact), icon = Icons.Rounded.PlayArrow,
+                                onClick = { onPlay(focused) }, modifier = Modifier.weight(1f),
+                            )
+                            NebulaButton(text = "Details", style = ButtonStyle.Secondary, onClick = { onDetails(focused) })
+                            FavouriteButton(focused.id in ui.favouriteIds, { onToggleFavourite(focused) })
+                        }
                     }
                 }
             }

@@ -6,10 +6,7 @@ import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -43,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -145,8 +143,9 @@ fun NowPlayingCard(np: NowPlaying, quitting: Boolean, compact: Boolean, onResume
     val line = Elapsed.cardLine(np, now)
     BoxWithConstraints(modifier) {
         val stacked = maxWidth < s.dp(430)
-        if (compact && !stacked) {
-            // Short landscape screens: one slim strip, no art, so the hero and poster row still fit.
+        // The big card also explains a game the PC can't follow; a narrow strip has no room for that.
+        if (compact && (!stacked || np.tracked)) {
+            // Phones: one slim strip, no art, so the hero and the posters still fit.
             Row(
                 Modifier.fillMaxWidth().background(Color(0xE6101013), shape)
                     .border(1.dp, NebulaColors.success.copy(alpha = 0.35f), shape)
@@ -161,7 +160,7 @@ fun NowPlayingCard(np: NowPlaying, quitting: Boolean, compact: Boolean, onResume
                     Text(line, style = t.label, color = NebulaColors.success, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Spacer(Modifier.width(s.dp(8)))
-                Buttons(quitting, onResume, onQuit, fill = false)
+                Buttons(quitting, onResume, onQuit, fill = false, icons = !stacked)
             }
             return@BoxWithConstraints
         }
@@ -241,13 +240,13 @@ fun LastSeenCard(np: NowPlaying, seenAtEpochS: Long, compact: Boolean, modifier:
 }
 
 @Composable
-private fun Buttons(quitting: Boolean, onResume: () -> Unit, onQuit: () -> Unit, fill: Boolean) {
+private fun Buttons(quitting: Boolean, onResume: () -> Unit, onQuit: () -> Unit, fill: Boolean, icons: Boolean = true) {
     val s = Nebula.scale
     Row(horizontalArrangement = Arrangement.spacedBy(s.dp(8)), modifier = if (fill) Modifier.fillMaxWidth() else Modifier) {
-        NebulaButton("Resume", onClick = onResume, icon = Icons.Rounded.PlayArrow, modifier = if (fill) Modifier.weight(1f) else Modifier)
+        NebulaButton("Resume", onClick = onResume, icon = Icons.Rounded.PlayArrow.takeIf { icons }, modifier = if (fill) Modifier.weight(1f) else Modifier)
         NebulaButton(
             if (quitting) "Quitting…" else "Quit", onClick = { if (!quitting) onQuit() }, style = ButtonStyle.Secondary,
-            icon = Icons.Rounded.PowerSettingsNew, modifier = if (fill) Modifier.weight(1f) else Modifier,
+            icon = Icons.Rounded.PowerSettingsNew.takeIf { icons }, modifier = if (fill) Modifier.weight(1f) else Modifier,
         )
     }
 }
@@ -255,11 +254,15 @@ private fun Buttons(quitting: Boolean, onResume: () -> Unit, onQuit: () -> Unit,
 @Composable
 private fun LiveDot() {
     val s = Nebula.scale
-    val alpha = if (Nebula.reducedMotion) 1f else {
-        val pulse = rememberInfiniteTransition(label = "live")
-        pulse.animateFloat(1f, 0.35f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "liveAlpha").value
+    val alpha = remember { Animatable(1f) }
+    // Three pulses, then still: an endless one keeps the whole screen redrawing while nothing happens.
+    if (!Nebula.reducedMotion) LaunchedEffect(Unit) {
+        repeat(3) {
+            alpha.animateTo(0.35f, tween(900))
+            alpha.animateTo(1f, tween(900))
+        }
     }
-    Box(Modifier.size(s.dp(7)).alpha(alpha).background(NebulaColors.success, CircleShape))
+    Box(Modifier.size(s.dp(7)).graphicsLayer { this.alpha = alpha.value }.background(NebulaColors.success, CircleShape))
 }
 
 /**

@@ -271,7 +271,7 @@ fun Modifier.bottomScrim(strength: Float = 1f) = this.background(
 
 /** For text that starts halfway up a picture: darker than [bottomScrim] there, so it reads on bright art too. */
 fun Modifier.heroTextScrim() = this.background(
-    Brush.verticalGradient(0.3f to Color.Transparent, 0.52f to NebulaColors.bg.copy(alpha = 0.68f), 0.8f to NebulaColors.bg.copy(alpha = 0.86f), 1f to NebulaColors.bg),
+    Brush.verticalGradient(0.15f to Color.Transparent, 0.45f to NebulaColors.bg.copy(alpha = 0.7f), 0.8f to NebulaColors.bg.copy(alpha = 0.86f), 1f to NebulaColors.bg),
 )
 
 /** The Nebula mark: a four-point star with a dark core (matches the launcher icon). */
