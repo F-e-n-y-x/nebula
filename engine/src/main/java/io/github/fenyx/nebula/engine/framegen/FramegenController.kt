@@ -321,7 +321,7 @@ class FramegenController(
                     thermalHeadroom = thermalHeadroom(),
                     thermalStatus = thermalStatus(),
                     presentedFps = if (generating) presented else 0f,
-                    targetFps = rt.presentationFps,
+                    targetFps = expectedPresentedFps(rt.presentationFps, rt.inputFps, info.receivedFps),
                     lsfgMs = info.framegenLsfgWaitMs,
                     budgetMs = budgetMs,
                 ),

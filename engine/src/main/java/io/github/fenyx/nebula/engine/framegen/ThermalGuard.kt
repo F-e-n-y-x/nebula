@@ -13,12 +13,21 @@ data class GuardSample(
     val thermalHeadroom: Float?,
     val thermalStatus: Int,
     val presentedFps: Float,
+    /** The presentation rate this window could reach, see [expectedPresentedFps]. */
     val targetFps: Int,
     /** LSFG GPU time of the last generated frame. */
     val lsfgMs: Int,
     /** Time LSFG may take per input frame: 1000 / input fps. */
     val budgetMs: Float,
 )
+
+/**
+ * What frame generation can present at most from the frames that arrived in this window. The PC sends
+ * fewer for a still screen or a game slower than the stream; that doesn't make this device slow.
+ */
+fun expectedPresentedFps(presentationFps: Int, inputFps: Int, receivedFps: Float): Int =
+    if (inputFps <= 0 || receivedFps <= 0f) presentationFps
+    else (presentationFps * (receivedFps / inputFps).coerceAtMost(1f)).toInt()
 
 sealed interface GuardDecision {
     data object Keep : GuardDecision
