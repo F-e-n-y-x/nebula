@@ -45,7 +45,6 @@ internal fun SourceCodeLinks(modifier: Modifier = Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(s.dp(8))) {
         SectionTitle("Source code")
         SourceRepos.forEach { (name, help, url) -> LinkRow(name, help, url) { openInBrowser(ctx, url) } }
-        Text("Both repositories are private for now, so the links open once they're made public.", style = Nebula.type.label, color = NebulaColors.textMuted)
     }
 }
 

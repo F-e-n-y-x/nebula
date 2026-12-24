@@ -141,7 +141,7 @@ fun NebulaButton(
         Column {
             Text(text, style = if (compact) Nebula.type.secondary.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold) else Nebula.type.bodyStrong, color = fg, maxLines = 1)
             if (sublabel != null) {
-                Text(sublabel, style = Nebula.type.label, color = fg.copy(alpha = 0.78f), maxLines = 1)
+                Text(sublabel, style = Nebula.type.label, color = fg.copy(alpha = 0.78f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -267,6 +267,11 @@ fun Modifier.statusBarScrim() = this
 /** Fades the bottom into the page background; the top half stays untouched. */
 fun Modifier.bottomScrim(strength: Float = 1f) = this.background(
     Brush.verticalGradient(0f to Color.Transparent, 0.5f to Color.Transparent, 0.78f to NebulaColors.bg.copy(alpha = 0.55f * strength), 1f to NebulaColors.bg.copy(alpha = strength)),
+)
+
+/** For text that starts halfway up a picture: darker than [bottomScrim] there, so it reads on bright art too. */
+fun Modifier.heroTextScrim() = this.background(
+    Brush.verticalGradient(0.3f to Color.Transparent, 0.52f to NebulaColors.bg.copy(alpha = 0.68f), 0.8f to NebulaColors.bg.copy(alpha = 0.86f), 1f to NebulaColors.bg),
 )
 
 /** The Nebula mark: a four-point star with a dark core (matches the launcher icon). */

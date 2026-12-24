@@ -57,6 +57,14 @@ import io.github.fenyx.nebula.engine.CodecPreference
 import io.github.fenyx.nebula.engine.HostCursorState
 import io.github.fenyx.nebula.engine.LocalCursorStatus
 import io.github.fenyx.nebula.engine.HostApp
+import io.github.fenyx.nebula.engine.AddressCheck
+import io.github.fenyx.nebula.engine.AddressEdit
+import io.github.fenyx.nebula.engine.AddressNetwork
+import io.github.fenyx.nebula.engine.OtherHostException
+import io.github.fenyx.nebula.engine.internal.parseHostAddress
+import io.github.f_e_n_y_x.nebula.domain.model.PcAddress
+import io.github.f_e_n_y_x.nebula.domain.model.PcAddressCheck
+import io.github.f_e_n_y_x.nebula.domain.model.PcNetwork
 import io.github.fenyx.nebula.engine.HostState
 import io.github.fenyx.nebula.engine.InputBridge
 import io.github.fenyx.nebula.engine.NebulaEngine
@@ -110,7 +118,26 @@ class EngineHostRepository(private val engine: NebulaEngine, private val display
 
     override suspend fun addManual(address: String): Result<Host> =
         runCatching { engine.addHostManually(address.trim()).toDomain() }
-            .recoverCatching { throw IllegalStateException(if (it is IllegalArgumentException) "That doesn't look like an address." else "No PC answered at $address.") }
+            .recoverCatching {
+                throw IllegalStateException(
+                    when (it) {
+                        is IllegalArgumentException -> NOT_AN_ADDRESS
+                        is OtherHostException -> "That PC says it's one you already paired, but it can't prove it. If you set it up again, remove it from this list and pair again."
+                        else -> if (isWebPort(address)) WEB_PORT else "No PC answered at ${address.trim()}."
+                    },
+                )
+            }
+
+    override suspend fun editAddress(hostId: String, old: String?, new: String?): Result<Unit> {
+        if (new != null && isWebPort(new)) return Result.failure(IllegalArgumentException(WEB_PORT))
+        return addressEditResult(engine.editAddress(hostId, old, new))
+    }
+
+    override suspend fun checkAddress(hostId: String, address: String): PcAddressCheck = when (engine.checkAddress(hostId, address)) {
+        AddressCheck.ANSWERS -> PcAddressCheck.ANSWERS
+        AddressCheck.NO_ANSWER -> PcAddressCheck.NO_ANSWER
+        AddressCheck.OTHER_HOST -> PcAddressCheck.OTHER_PC
+    }
 
     override fun pair(hostId: String): Flow<PairingState> {
         var pin: String? = null
@@ -246,7 +273,27 @@ internal fun quitMessage(e: Throwable): String = when (e) {
     else -> e.message ?: "Something went wrong."
 }
 
-private fun EngineHost.toDomain() = Host(
+private const val NOT_AN_ADDRESS = "That isn't a full address. Try one like 192.168.1.20 or pc.example.com."
+private const val WEB_PORT = "Leave out :47990. That's the port of the PC's web page."
+
+/** Pasting the address of Nova's or Sunshine's web page is the easy mistake; streaming uses another port. */
+internal fun isWebPort(address: String) = parseHostAddress(address)?.port == 47990
+
+internal fun addressEditResult(edit: AddressEdit): Result<Unit> = when (edit) {
+    AddressEdit.SAVED -> Result.success(Unit)
+    AddressEdit.INVALID -> Result.failure(IllegalArgumentException(NOT_AN_ADDRESS))
+    AddressEdit.DUPLICATE -> Result.failure(IllegalArgumentException("This PC already has that address."))
+    AddressEdit.LAST_ONE -> Result.failure(IllegalStateException("This is the PC's only address. Add another one first."))
+    AddressEdit.UNKNOWN_HOST -> Result.failure(IllegalStateException("This PC is no longer in the list."))
+}
+
+internal fun AddressNetwork.toDomain() = when (this) {
+    AddressNetwork.HOME -> PcNetwork.HOME
+    AddressNetwork.TAILSCALE -> PcNetwork.TAILSCALE
+    AddressNetwork.INTERNET -> PcNetwork.INTERNET
+}
+
+internal fun EngineHost.toDomain() = Host(
     id = id,
     name = name,
     address = (activeAddress ?: addresses.firstOrNull())?.address ?: "",
@@ -262,6 +309,7 @@ private fun EngineHost.toDomain() = Host(
     runningGameId = runningAppId?.toString(),
     features = HostGating.features(paired, novaCapabilities?.features, novaCapabilities?.permissions),
     canWake = HostGating.canWake(paired, macAddress),
+    addresses = addresses.map { PcAddress(it.text, it.network.toDomain(), inUse = state == HostState.ONLINE && it == activeAddress) },
 )
 
 class EngineLibraryRepository(private val engine: NebulaEngine) : LibraryRepository {
@@ -514,11 +562,13 @@ class EngineStreamRepository(
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     override val unsupportedFeatures: Flow<List<String>> =
-        current.flatMapLatest { s -> s?.unsupportedHostFeatures?.map { set -> set.map { "${it.title} (coming in ${it.plannedFor})" } } ?: kotlinx.coroutines.flow.flowOf(emptyList()) }
+        current.flatMapLatest { s -> s?.unsupportedHostFeatures?.map { set -> set.map { it.title } } ?: kotlinx.coroutines.flow.flowOf(emptyList()) }
 
     override fun start(game: Game, mode: DisplayMode, settings: StreamSettings, target: StreamTarget): Flow<StreamState> = callbackFlow {
         val surface = target as? SurfaceStreamTarget ?: error("The engine streams into a SurfaceStreamTarget")
         send(StreamState.Starting)
+        // Nobody asked the PC while the last stream ran, and this device may have changed networks since.
+        engine.freshen(game.hostId)
         val (w, h) = settings.resolution.orDevice(deviceResolution)
         val request = engine.preferences.defaultRequest().copy(
             width = w, height = h, fps = settings.fps, bitrateKbps = settings.bitrateKbps, codec = settings.codec.toEngine(),
@@ -559,7 +609,9 @@ class EngineStreamRepository(
 
     override fun stop(quitApp: Boolean) {
         val s = session ?: return
-        if (quitApp) s.quit() else s.disconnect()
+        // The user ended it: a reconnect or a resolution change never locks the PC.
+        val lock = legacy.prefs.getBoolean("checkbox_lock_screen_after_disconnect", false)
+        if (quitApp) s.quit(lock) else s.disconnect(lock)
     }
 
     /**

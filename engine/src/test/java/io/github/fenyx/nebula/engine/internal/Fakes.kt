@@ -3,6 +3,7 @@ package io.github.fenyx.nebula.engine.internal
 import com.limelight.nvstream.http.ComputerDetails
 import com.limelight.nvstream.http.NvApp
 import com.limelight.nvstream.http.PairingManager
+import io.github.fenyx.nebula.engine.AddressCheck
 import java.io.IOException
 
 /** In-memory host that answers the way a Sunshine/Nova server would. */
@@ -22,19 +23,39 @@ class FakeBackend : HostBackend {
     var boxArtCalls = 0
     var woken = 0
 
+    /** Set to answer only at these addresses (the first one a host has wins); null answers everywhere. */
+    var answersAt: List<String>? = null
+    /** What serverinfo says is the PC's own address. */
+    var localIp: String? = null
+    /** The certificate the PC shows; null accepts whatever a client pinned. */
+    var cert: java.security.cert.X509Certificate? = null
+    var beforeAnswer: () -> Unit = {}
+    var polls = 0
+    var mac = "aa:bb:cc:dd:ee:ff"
+
     override fun poll(details: ComputerDetails): ComputerDetails? {
+        polls++
+        beforeAnswer()
         if (!online) return null
+        if (details.serverCert != null && cert != null && details.serverCert !== cert) return null
+        val at = answersAt
+        val active = if (at == null) details.allAddresses().firstOrNull() ?: details.activeAddress
+        else at.firstNotNullOfOrNull { a -> details.allAddresses().firstOrNull { it.address == a } } ?: return null
         return ComputerDetails().also {
             it.uuid = uuid
             it.name = name
             it.state = ComputerDetails.State.ONLINE
-            it.activeAddress = details.manualAddress ?: details.localAddress ?: details.activeAddress
-            it.macAddress = "aa:bb:cc:dd:ee:ff"
+            it.activeAddress = active
+            it.localAddress = localIp?.let { ip -> ComputerDetails.AddressTuple(ip, 47989) }
+            it.macAddress = mac
             it.runningGameId = runningGameId
             // Like a real host: without the pinned certificate the poll is plain HTTP, which never says paired.
             it.pairState = if (pairedOnHost && details.serverCert != null) PairingManager.PairState.PAIRED else PairingManager.PairState.NOT_PAIRED
         }
     }
+
+    override fun check(details: ComputerDetails, address: ComputerDetails.AddressTuple) =
+        if (online && answersAt?.contains(address.address) != false) AddressCheck.ANSWERS else AddressCheck.NO_ANSWER
 
     override fun generatePin() = "1234"
 

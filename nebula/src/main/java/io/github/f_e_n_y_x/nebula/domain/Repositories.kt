@@ -10,6 +10,7 @@ import io.github.f_e_n_y_x.nebula.domain.model.HostCommands
 import io.github.f_e_n_y_x.nebula.domain.model.StreamLink
 import io.github.f_e_n_y_x.nebula.domain.model.LibraryOptions
 import io.github.f_e_n_y_x.nebula.domain.model.PairingAs
+import io.github.f_e_n_y_x.nebula.domain.model.PcAddressCheck
 import io.github.f_e_n_y_x.nebula.domain.model.PairingState
 import io.github.f_e_n_y_x.nebula.domain.model.StreamSettings
 import io.github.f_e_n_y_x.nebula.domain.model.StreamState
@@ -27,6 +28,13 @@ interface HostRepository {
     /** Sets the device part of the pairing name; blank goes back to the automatic name. */
     fun setPairingDeviceName(name: String) {}
     suspend fun wake(hostId: String): Result<Unit>
+    /**
+     * Adds ([old] null), changes, or removes ([new] null) one of a PC's addresses, on or off. Both are
+     * [io.github.f_e_n_y_x.nebula.domain.model.PcAddress.text]. Failure messages are ready to show.
+     */
+    suspend fun editAddress(hostId: String, old: String?, new: String?): Result<Unit> = Result.failure(UnsupportedOperationException("This PC's addresses can't be changed."))
+    /** Asks one of a PC's addresses now, checking that it is that PC. */
+    suspend fun checkAddress(hostId: String, address: String): PcAddressCheck = PcAddressCheck.NO_ANSWER
     /** Removes a PC, online or not, with its pairing. It stays away until the user adds it again. */
     suspend fun remove(hostId: String): Result<Unit>
     /** Names of removed PCs that answer on this network. */

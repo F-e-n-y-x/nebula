@@ -1,7 +1,7 @@
 <div align="center">
-  <img src="nebula/src/main/res/mipmap-xxxhdpi/ic_launcher_nebula_round.png" alt="Nebula icon" width="120"/>
+  <img src="docs/images/nebula-hero.webp" width="100%" alt="Nebula on a TV and a phone: the game library, with the game's art filling the screen">
   <h1 align="center">Nebula</h1>
-  <h4 align="center">A console-style Android game streaming client for Nova and Moonlight hosts.</h4>
+  <h4 align="center">Your PC's games, like a console, on your phone, tablet and TV.</h4>
   <a href="https://github.com/sponsors/F-e-n-y-x"><img src="https://img.shields.io/badge/Sponsor-GitHub-A855F7?style=flat-square&logo=githubsponsors&logoColor=white&labelColor=0A0A0B" alt="Sponsor on GitHub"></a>
   <a href="#-support-nebula"><img src="https://img.shields.io/badge/Support-UPI-B7A2FF?style=flat-square&labelColor=0A0A0B" alt="Support Nebula by UPI"></a>
 </div>
@@ -13,15 +13,11 @@
   <a href="https://github.com/qiin2333/moonlight-vplus"><img src="https://img.shields.io/badge/engine-Moonlight%20V%2B-6d1fb8?style=flat-square" alt="Engine: Moonlight V+"></a>
 </div>
 
-<br/>
-
-<div align="center">
-  <img src="docs/images/nebula-fetch.svg" alt="Nebula at a glance" width="760"/>
-</div>
-
 Nebula plays the games on your PC from your phone, tablet or TV. It has a PS5-style game library
 with the whole Moonlight V+ streaming engine underneath, and works best with
-[Nova](https://github.com/F-e-n-y-x/nova-host) on the PC.
+[Nova](https://github.com/F-e-n-y-x/nova-host) on the PC. Any Sunshine or Moonlight host works too.
+
+<a href="https://github.com/F-e-n-y-x/nova-host"><img src="docs/images/banner-nova.webp" width="100%" alt="Nebula plays best with Nova, the Linux host that streams your PC's games and sizes them to your screen. Get Nova."></a>
 
 ## Features
 
@@ -32,7 +28,12 @@ with the whole Moonlight V+ streaming engine underneath, and works best with
   </tr>
   <tr>
     <td><img src="docs/images/screens/game-settings.webp" alt="Per-game settings"/></td>
-    <td><img src="docs/images/screens/stream-menu-rail.webp" alt="Stream menu with quick toggles and the section rail"/><br/><img src="docs/images/screens/controls-editor.webp" alt="On-screen controls editor with ready-made groups"/></td>
+    <td><img src="docs/images/screens/stream-menu-rail.webp" alt="Stream menu with quick toggles, including Avoid the camera and Avoid rounded corners"/><br/><img src="docs/images/screens/controls-editor.webp" alt="On-screen controls editor with ready-made groups"/></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/screens/addresses.webp" alt="Several addresses for one PC: home network and Tailscale"/></td>
+    <td><b>One PC, wherever you are</b><br/>Add its Tailscale or internet address once. Nebula checks them all, uses the best one that
+      answers and makes sure it's really your PC. Nothing to set up again when you leave home.</td>
   </tr>
 </table>
 
@@ -44,6 +45,8 @@ with the whole Moonlight V+ streaming engine underneath, and works best with
 - ▶️ **Now playing** — Resume or Quit the game running on the PC; a notification if you leave it running.
 - ⚡ **Quick resume** — Quick Settings tile, home-screen widget and launcher shortcut that wake the PC
   and pick up where you left off.
+- 🛜 **Home, Tailscale or internet** — give a PC several addresses and Nebula uses the best one that
+  answers, so you can move to another network and just press Play.
 - 🔎 **Finds your PC automatically**, pairs under a real name, and **wakes or sleeps the PC**. Remove one
   you no longer use from its ⋮ menu.
 - ⭐ **Favourites** pinned to the top.
@@ -55,7 +58,7 @@ with the whole Moonlight V+ streaming engine underneath, and works best with
 - 📶 **Adaptive bitrate** and a **connection test** that suggests a bitrate.
 - 📐 **Live resolution switch** and **rotation** without reconnecting.
 - 📱 **Avoid the camera** and **Avoid rounded corners** — the PC draws at the size that fits, so nothing is
-  hidden or stretched.
+  hidden or stretched. Switch them in the stream menu while you play.
 - ✨ **Frame generation** (60 → 120 fps) and **upscaling** (Sharpen, SGSR 1, FSR 1), with a device
   self-test and automatic off when the phone gets hot.
 - 🧭 **Quick toggles** at the top of the stream menu — pin as many as you like, reorder them,

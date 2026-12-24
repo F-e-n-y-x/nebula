@@ -108,6 +108,7 @@ data class StreamUiPrefs(
                     doubleTapMs = i("seekbar_double_tap_time_threshold", 125).toLong() + 150,
                     keyboardGesture = b("checkbox_enable_keyboard_toggle_in_native_touch", true),
                     keyboardFingers = i("seekbar_keyboard_toggle_fingers_native_touch", 3),
+                    steadyPx = i("seekbar_flat_region_pixels", 0).coerceAtLeast(0).toFloat(),
                 ),
                 absoluteMouse = b("checkbox_absolute_mouse_mode", false),
                 mouseCapture = b(MOUSE_CAPTURE_KEY, true),

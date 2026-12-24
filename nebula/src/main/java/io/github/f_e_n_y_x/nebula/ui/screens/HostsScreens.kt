@@ -89,6 +89,7 @@ import io.github.f_e_n_y_x.nebula.ui.Route
 import io.github.f_e_n_y_x.nebula.ui.components.ButtonStyle
 import io.github.f_e_n_y_x.nebula.ui.components.NebulaButton
 import io.github.f_e_n_y_x.nebula.ui.components.NebulaConfirmDialog
+import androidx.compose.material.icons.outlined.Lan
 import androidx.compose.material.icons.outlined.NetworkCheck
 import io.github.f_e_n_y_x.nebula.ui.components.NebulaIconButton
 import io.github.f_e_n_y_x.nebula.ui.components.NebulaStar
@@ -215,6 +216,7 @@ fun HostsScreen(container: AppContainer, nav: Navigator) {
             )
             when (menuFor) {
                 "sleep" -> SleepConfirmDialog(h.name, streaming = false, onConfirm = { menuFor = null; actions.sleep() }, onDismiss = { menuFor = null })
+                "addresses" -> AddressesDialog(h, actions, onDismiss = { menuFor = null })
                 "commands" -> HostCommandsDialog(h.name, null, actions, onDismiss = { menuFor = null })
                 "remove" -> NebulaConfirmDialog(
                     title = "Remove ${h.name}?",
@@ -292,7 +294,7 @@ private fun HostCard(host: Host, wake: WakeState?, sleeping: Boolean, checking: 
             HostMenu(host, sleepGate, menuOpen, { menuOpen = it }, onMenu)
         }
         Spacer(Modifier.height(s.dp(16)))
-        Text(listOfNotNull(host.gpu, host.address).joinToString("  ·  "), style = t.mono, color = NebulaColors.textMuted)
+        Text(listOfNotNull(host.gpu, host.addressLine).joinToString("  ·  "), style = t.mono, color = NebulaColors.textMuted)
         Spacer(Modifier.height(s.dp(16)))
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (wake != null && !wake.finished) {
@@ -313,7 +315,7 @@ private fun HostCard(host: Host, wake: WakeState?, sleeping: Boolean, checking: 
     }
 }
 
-/** The host card's "⋮" menu: Test connection, Sleep PC and host commands when the host offers them; Remove PC always. */
+/** The host card's "⋮" menu: Test connection, Sleep PC and host commands when the host offers them; Addresses and Remove PC always. */
 @Composable
 private fun HostMenu(host: Host, sleepGate: Gate, open: Boolean, onOpen: (Boolean) -> Unit, onPick: (String) -> Unit) {
     Box {
@@ -353,6 +355,16 @@ private fun HostMenu(host: Host, sleepGate: Gate, open: Boolean, onOpen: (Boolea
                 )
             }
             DropdownMenuItem(
+                text = {
+                    Column {
+                        Text("Addresses", style = Nebula.type.body, color = NebulaColors.text)
+                        Text("Add Tailscale or internet to play away from home", style = Nebula.type.label, color = NebulaColors.textMuted)
+                    }
+                },
+                leadingIcon = { Icon(Icons.Outlined.Lan, null, tint = NebulaColors.textSecondary) },
+                onClick = { onOpen(false); onPick("addresses") },
+            )
+            DropdownMenuItem(
                 text = { Text("Remove PC", style = Nebula.type.body, color = NebulaColors.danger) },
                 leadingIcon = { Icon(Icons.Outlined.DeleteOutline, null, tint = NebulaColors.danger) },
                 onClick = { onOpen(false); onPick("remove") },
@@ -365,22 +377,8 @@ private fun HostMenu(host: Host, sleepGate: Gate, open: Boolean, onOpen: (Boolea
 private fun AddHostField(onAdd: (String) -> Unit, onCancel: () -> Unit) {
     val s = Nebula.scale
     var text by remember { mutableStateOf("") }
-    var focused by remember { mutableStateOf(false) }
-    val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-    val shape = RoundedCornerShape(s.dp(12))
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(s.dp(8))) {
-        BasicTextField(
-            value = text, onValueChange = { text = it }, singleLine = true,
-            textStyle = Nebula.type.body.copy(color = NebulaColors.text), cursorBrush = SolidColor(NebulaColors.accentText),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { if (text.isNotBlank()) onAdd(text) }),
-            modifier = Modifier.weight(1f).widthIn(max = s.dp(420)).focusRequester(focus).onFocusChanged { focused = it.isFocused }
-                .background(NebulaColors.surface, shape)
-                .border(if (focused) 2.dp else 1.dp, if (focused) NebulaColors.accentText else NebulaColors.controlBorder, shape)
-                .padding(s.dp(14)),
-            decorationBox = { inner -> if (text.isEmpty()) Text("192.168.1.20 or pc.local", style = Nebula.type.body, color = NebulaColors.textMuted); inner() },
-        )
+        AddressTextField(text, { text = it }, "192.168.1.20 or pc.local", onDone = { if (text.isNotBlank()) onAdd(text) }, Modifier.weight(1f).widthIn(max = s.dp(420)))
         NebulaButton("Add", onClick = { if (text.isNotBlank()) onAdd(text) })
         NebulaIconButton(Icons.Rounded.Close, "Cancel", onCancel)
     }

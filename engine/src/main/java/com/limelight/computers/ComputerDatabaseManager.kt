@@ -10,6 +10,7 @@ import com.limelight.nvstream.http.ComputerDetails
 import com.limelight.nvstream.http.NvHTTP
 import com.limelight.nvstream.http.PairingManager
 
+import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -32,7 +33,10 @@ class ComputerDatabaseManager(c: Context) {
         companion object {
             const val LOCAL = "local"
             const val REMOTE = "remote"
+            /** The first typed address, kept for versions that know only one. */
             const val MANUAL = "manual"
+            const val USER = "user"
+            const val REMOVED = "removed"
             const val IPv6 = "ipv6"
             const val IPv6_DISABLED = "ipv6Disabled"
             const val ADDRESS = "address"
@@ -96,20 +100,7 @@ class ComputerDatabaseManager(c: Context) {
         values.put(COMPUTER_NAME_COLUMN_NAME, details.name)
 
         try {
-            val addresses = JSONObject()
-            addresses.put(AddressFields.LOCAL, tupleToJson(details.localAddress))
-            addresses.put(AddressFields.REMOTE, tupleToJson(details.remoteAddress))
-            addresses.put(AddressFields.MANUAL, tupleToJson(details.manualAddress))
-            addresses.put(AddressFields.IPv6, tupleToJson(details.ipv6Address))
-            addresses.put(AddressFields.IPv6_DISABLED, details.ipv6Disabled)
-            // 仅持久化非默认值，保持 JSON 紧凑；读取端会 fallback 到 0/null。
-            if (details.httpsPort != 0) {
-                addresses.put(AddressFields.HTTPS_PORT, details.httpsPort)
-            }
-            tupleToJson(details.activeAddress)?.let {
-                addresses.put(AddressFields.LAST_ACTIVE, it)
-            }
-            values.put(ADDRESSES_COLUMN_NAME, addresses.toString())
+            values.put(ADDRESSES_COLUMN_NAME, addressesToJson(details).toString())
         } catch (e: JSONException) {
             throw RuntimeException(e)
         }
@@ -140,7 +131,8 @@ class ComputerDatabaseManager(c: Context) {
                 previous.name != current.name ||
                 previous.localAddress != current.localAddress ||
                 previous.remoteAddress != current.remoteAddress ||
-                previous.manualAddress != current.manualAddress ||
+                previous.userAddresses != current.userAddresses ||
+                previous.removedAddresses != current.removedAddresses ||
                 previous.ipv6Address != current.ipv6Address ||
                 previous.ipv6Disabled != current.ipv6Disabled ||
                 previous.activeAddress != current.activeAddress ||
@@ -173,16 +165,7 @@ class ComputerDatabaseManager(c: Context) {
         details.uuid = c.getString(0)
         details.name = c.getString(1)
         try {
-            val addresses = JSONObject(c.getString(2))
-            details.localAddress = tupleFromJson(addresses, AddressFields.LOCAL)
-            details.remoteAddress = tupleFromJson(addresses, AddressFields.REMOTE)
-            details.manualAddress = tupleFromJson(addresses, AddressFields.MANUAL)
-            details.ipv6Address = tupleFromJson(addresses, AddressFields.IPv6)
-            details.ipv6Disabled = addresses.optBoolean(AddressFields.IPv6_DISABLED, false)
-            // 旧记录没有这两个字段，fallback 到 0 / null 让 first-poll 走原本的慢路径，
-            // 然后 updateComputer 会把新值写回，下次冷启动起就能命中快路径。
-            details.httpsPort = addresses.optInt(AddressFields.HTTPS_PORT, 0)
-            details.activeAddress = tupleFromJson(addresses, AddressFields.LAST_ACTIVE)
+            readAddresses(JSONObject(c.getString(2)), details)
         } catch (e: JSONException) {
             throw RuntimeException(e)
         }
@@ -254,6 +237,51 @@ class ComputerDatabaseManager(c: Context) {
         private const val ADDRESSES_COLUMN_NAME = "Addresses"
         private const val MAC_ADDRESS_COLUMN_NAME = "MacAddress"
         private const val SERVER_CERT_COLUMN_NAME = "ServerCert"
+
+        /** The saved form of [details]' addresses. */
+        @Throws(JSONException::class)
+        fun addressesToJson(details: ComputerDetails): JSONObject {
+            val addresses = JSONObject()
+            addresses.put(AddressFields.LOCAL, tupleToJson(details.localAddress))
+            addresses.put(AddressFields.REMOTE, tupleToJson(details.remoteAddress))
+            addresses.put(AddressFields.MANUAL, tupleToJson(details.manualAddress))
+            addresses.put(AddressFields.USER, JSONArray(details.userAddresses.map { tupleToJson(it) }))
+            addresses.put(AddressFields.REMOVED, JSONArray(details.removedAddresses.map { tupleToJson(it) }))
+            addresses.put(AddressFields.IPv6, tupleToJson(details.ipv6Address))
+            addresses.put(AddressFields.IPv6_DISABLED, details.ipv6Disabled)
+            // 仅持久化非默认值，保持 JSON 紧凑；读取端会 fallback 到 0/null。
+            if (details.httpsPort != 0) {
+                addresses.put(AddressFields.HTTPS_PORT, details.httpsPort)
+            }
+            tupleToJson(details.activeAddress)?.let {
+                addresses.put(AddressFields.LAST_ACTIVE, it)
+            }
+            return addresses
+        }
+
+        /** Reads [addressesToJson]'s form into [details]; records from before several addresses have one typed address. */
+        @Throws(JSONException::class)
+        fun readAddresses(addresses: JSONObject, details: ComputerDetails) {
+            details.localAddress = tupleFromJson(addresses, AddressFields.LOCAL)
+            details.remoteAddress = tupleFromJson(addresses, AddressFields.REMOTE)
+            details.userAddresses = tuplesFromJson(addresses, AddressFields.USER)
+                ?: listOfNotNull(tupleFromJson(addresses, AddressFields.MANUAL))
+            details.removedAddresses = tuplesFromJson(addresses, AddressFields.REMOVED).orEmpty().toSet()
+            details.ipv6Address = tupleFromJson(addresses, AddressFields.IPv6)
+            details.ipv6Disabled = addresses.optBoolean(AddressFields.IPv6_DISABLED, false)
+            // 旧记录没有这两个字段，fallback 到 0 / null 让 first-poll 走原本的慢路径，
+            // 然后 updateComputer 会把新值写回，下次冷启动起就能命中快路径。
+            details.httpsPort = addresses.optInt(AddressFields.HTTPS_PORT, 0)
+            details.activeAddress = tupleFromJson(addresses, AddressFields.LAST_ACTIVE)
+        }
+
+        private fun tuplesFromJson(json: JSONObject, name: String): List<ComputerDetails.AddressTuple>? {
+            val list = json.optJSONArray(name) ?: return null
+            return (0 until list.length()).map { i ->
+                val o = list.getJSONObject(i)
+                ComputerDetails.AddressTuple(o.getString(AddressFields.ADDRESS), o.getInt(AddressFields.PORT))
+            }
+        }
 
         @Throws(JSONException::class)
         fun tupleToJson(tuple: ComputerDetails.AddressTuple?): JSONObject? {

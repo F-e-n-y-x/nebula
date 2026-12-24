@@ -3,7 +3,9 @@ package io.github.fenyx.nebula.engine.internal
 import com.limelight.LimeLog
 import com.limelight.nvstream.http.ComputerDetails
 import com.limelight.nvstream.http.HostHttpResponseException
+import io.github.fenyx.nebula.engine.AddressCheck
 import io.github.fenyx.nebula.engine.HostRefusedException
+import io.github.fenyx.nebula.engine.OtherHostException
 import com.limelight.nvstream.http.LimelightCryptoProvider
 import com.limelight.nvstream.http.NvApp
 import com.limelight.nvstream.http.NvHTTP
@@ -12,10 +14,10 @@ import com.limelight.nvstream.wol.WakeOnLanSender
 import io.github.fenyx.nebula.engine.PairingIdentity
 import java.io.FileNotFoundException
 import java.io.IOException
-import java.util.concurrent.Callable
-import java.util.concurrent.ExecutorCompletionService
+import java.security.cert.CertificateException
 import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLException
+import javax.net.ssl.SSLPeerUnverifiedException
 
 /** GameStream/Nova over NvHTTP, authenticated with this device's client certificate. */
 class NvHttpHostBackend(
@@ -44,42 +46,41 @@ class NvHttpHostBackend(
     }
 
     override fun poll(details: ComputerDetails): ComputerDetails? {
-        val candidates = listOfNotNull(
-            details.localAddress, details.manualAddress, details.remoteAddress,
-            details.ipv6Address.takeUnless { details.ipv6Disabled },
-        ).distinct()
-        if (candidates.isEmpty()) return null
-
-        val completion = ExecutorCompletionService<ComputerDetails?>(pollExecutor)
-        val futures = candidates.map { address ->
-            completion.submit(Callable { pollAddress(details, address) })
-        }
-        try {
-            repeat(candidates.size) {
-                val result = completion.poll(POLL_TIMEOUT_MS, TimeUnit.MILLISECONDS)?.get() ?: return@repeat
-                return result
+        val active = details.activeAddress
+        return AddressRace.run(details.allAddresses(), active, pollExecutor, POLL_TIMEOUT_MS) { address ->
+            try {
+                ask(details, address).also { it.activeAddress = address }
+            } catch (e: Exception) {
+                null
             }
-        } catch (e: InterruptedException) {
-            Thread.currentThread().interrupt()
-        } finally {
-            futures.forEach { it.cancel(true) }
         }
-        return null
     }
 
-    private fun pollAddress(details: ComputerDetails, address: ComputerDetails.AddressTuple): ComputerDetails? = try {
-        val likelyOnline = details.state == ComputerDetails.State.ONLINE && address == details.activeAddress
-        val fresh = http(details, address).getComputerDetails(likelyOnline)
-        when {
-            fresh.uuid == null -> null
-            details.uuid != null && details.uuid != fresh.uuid -> null // a different PC answered
-            else -> fresh.also { it.activeAddress = address }
-        }
-    } catch (e: InterruptedException) {
-        Thread.currentThread().interrupt()
-        null
+    override fun check(details: ComputerDetails, address: ComputerDetails.AddressTuple): AddressCheck = try {
+        ask(details, address)
+        AddressCheck.ANSWERS
+    } catch (e: OtherHostException) {
+        AddressCheck.OTHER_HOST
     } catch (e: Exception) {
-        null
+        AddressCheck.NO_ANSWER
+    }
+
+    /**
+     * The serverinfo at [address], only if it comes from [details]: once paired that is proven by the
+     * pinned certificate (NvHTTP refuses any other), before that the id is all there is.
+     */
+    private fun ask(details: ComputerDetails, address: ComputerDetails.AddressTuple): ComputerDetails {
+        val likelyOnline = details.state == ComputerDetails.State.ONLINE && address == details.activeAddress
+        val fresh = try {
+            http(details, address).getComputerDetails(likelyOnline)
+        } catch (e: SSLException) {
+            if (e is SSLPeerUnverifiedException || generateSequence<Throwable>(e) { it.cause }.any { it is CertificateException }) {
+                throw OtherHostException("$address has another certificate than ${details.name}")
+            }
+            throw e
+        }
+        if (details.uuid != null && details.uuid != fresh.uuid) throw OtherHostException("$address is ${fresh.name}, not ${details.name}")
+        return fresh
     }
 
     override fun generatePin(): String = PairingManager.generatePinString()

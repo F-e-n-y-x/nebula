@@ -120,7 +120,7 @@ fun StreamMenu(
     hostSection: (@Composable () -> Unit)? = null,
     /** False when a Nova host says it lacks a feature ("motion", "rumble", …). */
     supports: (String) -> Boolean = { true },
-    /** Host features this stream used that Nebula doesn't do yet. */
+    /** Host features this stream used that Nebula doesn't support. */
     unsupported: List<String> = emptyList(),
     hapticsNote: String? = null,
     phoneHasGyro: Boolean = true,
@@ -231,7 +231,7 @@ fun StreamMenu(
             hostSection?.invoke()
             Box(Modifier.menuSection(MenuSection.FEEDBACK)) { FeedbackSection(ui, prefs, supports, hapticsNote, phoneHasGyro) }
             if (unsupported.isNotEmpty()) {
-                Text("This game asked for: ${unsupported.joinToString()}.", style = Nebula.type.label, color = NebulaColors.textMuted)
+                Text("This game uses ${unsupported.joinToString(" and ")}, which Nebula doesn't support.", style = Nebula.type.label, color = NebulaColors.textMuted)
             }
             Box(Modifier.menuSection(MenuSection.NETWORK)) { Bitrate(bitrateKbps, bitrateNote, stats, connectionTest, actions) }
             Box(Modifier.menuSection(MenuSection.KEYS)) { Keys(actions.onShortcut) }

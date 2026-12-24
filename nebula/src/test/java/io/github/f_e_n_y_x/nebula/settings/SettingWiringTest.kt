@@ -7,7 +7,7 @@ import java.io.File
 
 /**
  * "No empty stub": every setting shown in Settings is either wired to code that reads it, or shown
- * as not live ("Coming in …" / not part of Nebula). Checks the claims in [settingWiring] against
+ * as not live (not built / not part of Nebula). Checks the claims in [settingWiring] against
  * the source tree, so a setting can't quietly become a no-op again.
  *
  * Unit tests run with the :nebula module as working directory.
@@ -114,11 +114,19 @@ class SettingWiringTest {
     @Test
     fun `unfinished features look unfinished`() {
         (listOf("checkbox_dualsense_direct_bluetooth", "list_dualsense_output_mode", "checkbox_usb_driver")).forEach { key ->
-            val s = rowState(key)
-            assertTrue("$key should show as coming in 0.4, is $s", s is RowState.Coming && s.release == "0.4")
+            assertTrue(key, rowState(key) is RowState.NotBuilt)
         }
-        settingWiring.filterValues { it is Wiring.ComingSoon }.keys.forEach { assertTrue(it, rowState(it) is RowState.Coming) }
+        settingWiring.filterValues { it is Wiring.NotBuilt }.keys.forEach { assertTrue(it, rowState(it) is RowState.NotBuilt) }
         settingWiring.filterValues { it is Wiring.NotInNebula }.keys.forEach { assertTrue(it, rowState(it) is RowState.Unavailable) }
+    }
+
+    @Test
+    fun `nothing promises a version`() {
+        val promise = Regex("""coming (in|soon)|planned for|\b0\.\d""", RegexOption.IGNORE_CASE)
+        val texts = settingWiring.map { (k, w) -> k to ((w as? Wiring.NotBuilt)?.why ?: (w as? Wiring.NotInNebula)?.why).orEmpty() } +
+            legacySettings.map { it.key to "${it.title} ${it.summary.orEmpty()}" } +
+            io.github.fenyx.nebula.engine.HostFeature.entries.map { it.name to "${it.title} ${it.why}" }
+        assertEquals(emptyList<Pair<String, String>>(), texts.filter { promise.containsMatchIn(it.second) })
     }
 
     @Test

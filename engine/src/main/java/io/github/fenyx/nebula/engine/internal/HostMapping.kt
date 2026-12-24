@@ -2,20 +2,22 @@ package io.github.fenyx.nebula.engine.internal
 
 import com.limelight.nvstream.http.ComputerDetails
 import com.limelight.nvstream.http.PairingManager
+import com.limelight.utils.NetHelper
 import io.github.fenyx.nebula.engine.AddressKind
 import io.github.fenyx.nebula.engine.Host
 import io.github.fenyx.nebula.engine.HostAddress
 import io.github.fenyx.nebula.engine.HostState
 import io.github.fenyx.nebula.engine.NovaCapabilities
+import okhttp3.HttpUrl
 
 const val DEFAULT_HTTP_PORT = 47989
 
 /**
  * Parses what a user types into "Add host": `host`, `host:port`, `[v6]`, `[v6]:port` or a bare
- * IPv6 literal. Returns null for blank or malformed input.
+ * IPv6 literal; a pasted web address works too. Returns null for blank or malformed input.
  */
 fun parseHostAddress(raw: String): ComputerDetails.AddressTuple? {
-    val input = raw.trim().removePrefix("http://").removePrefix("https://").trimEnd('/')
+    val input = raw.trim().replace(Regex("^https?://", RegexOption.IGNORE_CASE), "").substringBefore('/')
     if (input.isEmpty() || input.any { it.isWhitespace() }) return null
 
     val (host, portText) = when {
@@ -33,21 +35,36 @@ fun parseHostAddress(raw: String): ComputerDetails.AddressTuple? {
         ':' in input -> input.substringBefore(':') to input.substringAfter(':')
         else -> input to null
     }
-    if (host.isEmpty()) return null
+    val clean = canonicalHost(host) ?: return null
     val port = if (portText == null) DEFAULT_HTTP_PORT else portText.toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
-    return ComputerDetails.AddressTuple(host, port)
+    return ComputerDetails.AddressTuple(clean, port)
 }
 
-private fun ComputerDetails.AddressTuple.toHostAddress(kind: AddressKind) = HostAddress(address, port, kind)
+/** One spelling per address (lower case, short IPv6), so the same one is recognised; null when it can't be a host. */
+private fun canonicalHost(host: String): String? {
+    if (host.isEmpty()) return null
+    // 192.168.1 or 192.168.1.300: a slip of the finger, not a name.
+    if (host.all { it.isDigit() || it == '.' } && !NetHelper.isIpLiteral(host)) return null
+    return runCatching { HttpUrl.Builder().scheme("http").host(host).build().host }.getOrNull()
+}
+
+/** [canonicalHost] for an address that was found automatically (kept as it is when that fails). */
+internal fun ComputerDetails.AddressTuple.canonical() = ComputerDetails.AddressTuple(canonicalHost(address) ?: address, port)
+
+internal fun ComputerDetails.AddressTuple.toHostAddress(kind: AddressKind) = HostAddress(address, port, kind)
 
 /** Maps V+'s mutable [ComputerDetails] into the engine's immutable [Host]. */
 fun ComputerDetails.toHost(nova: NovaCapabilities?): Host {
-    val addresses = buildList {
-        localAddress?.let { add(it.toHostAddress(AddressKind.LOCAL)) }
-        manualAddress?.let { add(it.toHostAddress(AddressKind.MANUAL)) }
-        remoteAddress?.let { add(it.toHostAddress(AddressKind.REMOTE)) }
-        ipv6Address?.let { add(it.toHostAddress(AddressKind.IPV6)) }
-    }.distinctBy { it.address to it.port }
+    val addresses = allAddresses().map {
+        it.toHostAddress(
+            when (it) {
+                in userAddresses -> AddressKind.MANUAL
+                localAddress -> AddressKind.LOCAL
+                remoteAddress -> AddressKind.REMOTE
+                else -> AddressKind.IPV6
+            },
+        )
+    }.sortedBy { it.network }
     val active = activeAddress?.let { a -> addresses.firstOrNull { it.address == a.address && it.port == a.port } }
     return Host(
         id = uuid.orEmpty(),

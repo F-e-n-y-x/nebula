@@ -1,5 +1,14 @@
 package io.github.f_e_n_y_x.nebula.data.demo
 
+import io.github.f_e_n_y_x.nebula.data.engine.addressEditResult
+import io.github.f_e_n_y_x.nebula.data.engine.toDomain
+import io.github.f_e_n_y_x.nebula.domain.model.PcAddress
+import io.github.f_e_n_y_x.nebula.domain.model.PcAddressCheck
+import io.github.fenyx.nebula.engine.AddressEdit
+import io.github.fenyx.nebula.engine.AddressKind
+import io.github.fenyx.nebula.engine.AddressNetwork
+import io.github.fenyx.nebula.engine.HostAddress
+import io.github.fenyx.nebula.engine.internal.parseHostAddress
 import android.content.Context
 import io.github.f_e_n_y_x.nebula.domain.ArtworkRepository
 import io.github.f_e_n_y_x.nebula.domain.HostRepository
@@ -102,13 +111,18 @@ class DemoHost(private val context: Context) {
         return list + desktops
     }
 
+    private fun demoAddresses(vararg text: String, up: Boolean = true) =
+        text.map { PcAddress(it, AddressNetwork.of(it.substringBefore(':')).toDomain()) }.sortedBy { it.network }
+            .mapIndexed { i, a -> a.copy(inUse = up && i == 0) }
+
     private val hosts = MutableStateFlow(
         listOf(
             Host(
                 HOST_ID, "atom", "192.168.10.10", HostStatus.ONLINE, paired = true, isNova = true, gpu = "GeForce GTX 1080 Ti", version = "Nova 0.3",
                 features = HostFeatures(sleep = Gate.AVAILABLE, commands = Gate.AVAILABLE), canWake = true,
+                addresses = demoAddresses("192.168.10.10", "100.101.102.103"),
             ),
-            Host("demo-deck", "living-room", "192.168.10.24", HostStatus.OFFLINE, paired = false, isNova = false, gpu = null, version = "Sunshine"),
+            Host("demo-deck", "living-room", "192.168.10.24", HostStatus.OFFLINE, paired = false, isNova = false, gpu = null, version = "Sunshine", addresses = demoAddresses("192.168.10.24", up = false)),
         ),
     )
 
@@ -160,6 +174,26 @@ class DemoHost(private val context: Context) {
             return Result.success(
                 ConnectionAdvisor.result(6.4, 1.1, 0.2, 182.0, null, DisplaySpec(w, h, io.github.f_e_n_y_x.nebula.ui.screens.deviceMaxFps(context)), duringStream = false).toDomain(),
             )
+        }
+        override suspend fun editAddress(hostId: String, old: String?, new: String?): Result<Unit> {
+            delay(150)
+            val all = hosts.value.firstOrNull { it.id == hostId }?.addresses.orEmpty().map { it.text }
+            val text = new?.let { parseHostAddress(it)?.let { a -> HostAddress(a.address, a.port, AddressKind.MANUAL).text } ?: return addressEditResult(AddressEdit.INVALID) }
+            if (text != null && text != old && text in all) return addressEditResult(AddressEdit.DUPLICATE)
+            val next = if (old == null) all + text!! else all.mapNotNull { if (it == old) text else it }
+            if (next.isEmpty()) return addressEditResult(AddressEdit.LAST_ONE)
+            hosts.update { l -> l.map { if (it.id == hostId) it.copy(addresses = demoAddresses(*next.toTypedArray(), up = it.status != HostStatus.OFFLINE)) else it } }
+            return Result.success(Unit)
+        }
+        /** Home and Tailscale work on the demo network; 10.x is another PC. */
+        override suspend fun checkAddress(hostId: String, address: String): PcAddressCheck {
+            delay(600)
+            return when {
+                hosts.value.firstOrNull { it.id == hostId }?.status == HostStatus.OFFLINE -> PcAddressCheck.NO_ANSWER
+                address.startsWith("10.") -> PcAddressCheck.OTHER_PC
+                AddressNetwork.of(address) == AddressNetwork.INTERNET -> PcAddressCheck.NO_ANSWER
+                else -> PcAddressCheck.ANSWERS
+            }
         }
         override suspend fun wake(hostId: String): Result<Unit> {
             // A sleeping demo PC "boots" a few seconds after the first magic packet.

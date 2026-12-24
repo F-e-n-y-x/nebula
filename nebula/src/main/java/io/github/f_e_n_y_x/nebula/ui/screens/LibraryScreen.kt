@@ -89,6 +89,7 @@ import io.github.f_e_n_y_x.nebula.ui.components.Pill
 import io.github.f_e_n_y_x.nebula.ui.components.SectionTitle
 import io.github.f_e_n_y_x.nebula.ui.components.StatusDot
 import io.github.f_e_n_y_x.nebula.ui.components.bottomScrim
+import io.github.f_e_n_y_x.nebula.ui.components.heroTextScrim
 import io.github.f_e_n_y_x.nebula.ui.components.label
 import io.github.f_e_n_y_x.nebula.ui.components.leftScrim
 import io.github.f_e_n_y_x.nebula.ui.components.nebulaClickable
@@ -177,6 +178,14 @@ internal fun HostChip(host: Host?, onClick: () -> Unit) {
 
 internal fun hostChipText(host: Host): String = if (host.status.answers) host.name else "${host.name} · ${host.status.label()}"
 
+/** The small line above the game's title. */
+internal fun heroEyebrow(game: Game, host: Host?, showPlaytime: Boolean): String = when {
+    HostGating.isRunning(game, host) -> "RUNNING ON ${host?.name?.uppercase() ?: "PC"}"
+    game.lastPlayedEpochS != null && showPlaytime -> "LAST PLAYED · ${relativeAgo(game.lastPlayedEpochS)!!.uppercase()}"
+    game.kind == GameKind.DESKTOP -> "DESKTOP"
+    else -> "IN YOUR LIBRARY"
+}
+
 /** The focused game's art behind a home; fades to the next game's art when another is picked. */
 @Composable
 private fun HeroBackdrop(game: Game) {
@@ -208,7 +217,8 @@ private fun SpotlightLibrary(
     LaunchedEffect(Unit) { runCatching { playRequester.requestFocus() } }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(NebulaColors.bg)) {
-        val compactHeight = maxHeight < 480.dp
+        // The Now playing card needs room too; without it the posters would be cut.
+        val compactHeight = maxHeight < if (ui.games.any { HostGating.isRunning(it, ui.host) }) 680.dp else 600.dp
         HeroBackdrop(focused)
         Box(Modifier.fillMaxSize().leftScrim())
         Box(Modifier.fillMaxSize().bottomScrim())
@@ -230,12 +240,7 @@ private fun SpotlightLibrary(
             Spacer(Modifier.weight(1f))
             Column(Modifier.widthIn(max = s.dp(560))) {
                 val running = HostGating.isRunning(focused, ui.host)
-                val eyebrow = when {
-                    running -> "RUNNING ON ${ui.host?.name?.uppercase() ?: "PC"}"
-                    focused.lastPlayedEpochS != null && ui.options.showPlaytime -> "LAST PLAYED · ${relativeAgo(focused.lastPlayedEpochS)!!.uppercase()}"
-                    focused.kind == GameKind.DESKTOP -> "DESKTOP"
-                    else -> "IN YOUR LIBRARY"
-                }
+                val eyebrow = heroEyebrow(focused, ui.host, ui.options.showPlaytime)
                 // Short screens: the Now playing strip already says it runs; the line would crowd it.
                 if (!(compactHeight && running)) {
                     Text(eyebrow, style = t.eyebrow, color = NebulaColors.accentText)
@@ -258,9 +263,9 @@ private fun SpotlightLibrary(
                 }
             }
             Spacer(Modifier.height(s.dp(if (compactHeight) 14 else 28)))
-            val tileH = if (compactHeight) s.dp(118) else s.dp(168)
+            val tileH = if (compactHeight) s.dp(96) else s.dp(168)
             LazyRow(
-                modifier = Modifier.fillMaxWidth().height(tileH + s.dp(34)).focusGroup(),
+                modifier = Modifier.fillMaxWidth().height(tileH + s.dp(if (compactHeight) 16 else 46)).focusGroup(),
                 horizontalArrangement = Arrangement.spacedBy(s.dp(14)),
                 contentPadding = PaddingValues(vertical = s.dp(8), horizontal = s.dp(4)),
                 verticalAlignment = Alignment.Top,
@@ -268,7 +273,7 @@ private fun SpotlightLibrary(
                 // Favourites lead the row (ui.games starts with them), each with a star.
                 items(ui.games, key = { it.id }) { g ->
                     PosterTile(
-                        game = g, selected = g.id == focused.id, height = tileH,
+                        game = g, selected = g.id == focused.id, height = tileH, labels = !compactHeight,
                         onFocus = { onFocus(g) },
                         onClick = { if (g.id == focused.id) onDetails(g) else onFocus(g) },
                         favourite = g.id in ui.favouriteIds,
@@ -296,9 +301,10 @@ internal fun GameTitle(game: Game, maxHeight: androidx.compose.ui.unit.Dp, small
     }
 }
 
+/** [labels]: the running mark and the name; off on short screens, where the title and strip above already say both. */
 @Composable
 private fun PosterTile(
-    game: Game, selected: Boolean, height: androidx.compose.ui.unit.Dp, onFocus: () -> Unit, onClick: () -> Unit,
+    game: Game, selected: Boolean, height: androidx.compose.ui.unit.Dp, labels: Boolean, onFocus: () -> Unit, onClick: () -> Unit,
     favourite: Boolean, onToggleFavourite: () -> Unit, onDetails: () -> Unit,
 ) {
     val s = Nebula.scale
@@ -326,13 +332,13 @@ private fun PosterTile(
                     modifier = Modifier.align(Alignment.BottomStart).padding(s.dp(10)),
                 )
             }
-            if (game.running) {
+            if (labels && game.running) {
                 Pill("Running", color = NebulaColors.success, background = Color(0xE610231A), modifier = Modifier.align(Alignment.TopStart).padding(s.dp(6)))
             }
             if (favourite) FavouriteBadge(Modifier.align(Alignment.TopEnd))
             GameCardMenu(menu, favourite, { menu = false }, onToggleFavourite, onDetails)
         }
-        if (selected) {
+        if (labels && selected) {
             Spacer(Modifier.height(s.dp(8)))
             Text(game.name, style = Nebula.type.label, color = NebulaColors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -366,7 +372,7 @@ private fun PortraitLibrary(
             Box(Modifier.fillMaxWidth().bleed(start, side).height(heroHeight)) {
                 Box(Modifier.fillMaxSize()) {
                     HeroBackdrop(focused)
-                    Box(Modifier.fillMaxSize().bottomScrim())
+                    Box(Modifier.fillMaxSize().heroTextScrim())
                     Box(Modifier.fillMaxWidth().statusBarScrim())
                 }
                 Column(Modifier.fillMaxWidth().statusBarsPadding().padding(top = s.dp(12), end = side)) {
@@ -378,8 +384,7 @@ private fun PortraitLibrary(
                     nowPlaying(Modifier.padding(start = start).fillMaxWidth(), false)
                 }
                 Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = start, end = side, bottom = s.dp(4))) {
-                    val eyebrow = focused.lastPlayedEpochS?.takeIf { ui.options.showPlaytime }?.let { "LAST PLAYED · ${relativeAgo(it)!!.uppercase()}" } ?: "IN YOUR LIBRARY"
-                    Text(eyebrow, style = t.eyebrow, color = NebulaColors.accentText)
+                    Text(heroEyebrow(focused, ui.host, ui.options.showPlaytime), style = t.eyebrow, color = NebulaColors.accentText)
                     Spacer(Modifier.height(s.dp(8)))
                     GameTitle(focused, maxHeight = s.dp(72), small = true)
                     val meta = focused.metaLine()
@@ -390,7 +395,7 @@ private fun PortraitLibrary(
                     Spacer(Modifier.height(s.dp(14)))
                     Row(horizontalArrangement = Arrangement.spacedBy(s.dp(10)), verticalAlignment = Alignment.CenterVertically) {
                         NebulaButton(
-                            text = HostGating.playAction(focused, ui.host).label, sublabel = modeLabel(ctx, ui.focusedMode, ui.settings), icon = Icons.Rounded.PlayArrow,
+                            text = HostGating.playAction(focused, ui.host).label, sublabel = modeLabel(ctx, ui.focusedMode, ui.settings, short = compact), icon = Icons.Rounded.PlayArrow,
                             onClick = { onPlay(focused) }, modifier = Modifier.weight(1f),
                         )
                         NebulaButton(text = "Details", style = ButtonStyle.Secondary, onClick = { onDetails(focused) })

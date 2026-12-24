@@ -98,4 +98,19 @@ class HostGatingTest {
         assertTrue(HostGating.isRunning(gta, host()))
         assertFalse(HostGating.isRunning(gta, host(HostStatus.OFFLINE)))
     }
+
+    private fun wakesOnRetry(known: Host?, answer: Host?): Boolean =
+        kotlinx.coroutines.runBlocking { HostGating.needsWakeNow(known) { answer } }
+
+    @Test fun `retry after a stream goes by what the PC says now`() {
+        // "Online" and "streaming" are from before the stream ended; it fell asleep since.
+        HostStatus.entries.forEach { assertTrue("$it", wakesOnRetry(host(it), host(HostStatus.OFFLINE))) }
+        // Still up, or awake again: just reconnect.
+        HostStatus.entries.forEach { assertFalse("$it", wakesOnRetry(host(it), host(HostStatus.ONLINE))) }
+        // Can't be woken: reconnecting says what is wrong.
+        assertFalse(wakesOnRetry(host(), host(HostStatus.OFFLINE, canWake = false)))
+        // It couldn't be asked: go by the last known state.
+        assertTrue(wakesOnRetry(host(HostStatus.OFFLINE), null))
+        assertFalse(wakesOnRetry(null, null))
+    }
 }

@@ -10,6 +10,7 @@ import io.github.f_e_n_y_x.nebula.domain.WakeState
 import io.github.f_e_n_y_x.nebula.domain.model.Host
 import io.github.f_e_n_y_x.nebula.domain.model.HostCommand
 import io.github.f_e_n_y_x.nebula.domain.model.HostCommands
+import io.github.f_e_n_y_x.nebula.domain.model.PcAddressCheck
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,6 +20,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
@@ -85,13 +87,24 @@ class HostActionsViewModel(private val c: AppContainer, val hostId: String, priv
     fun playWhenAwake(onReady: () -> Unit) {
         if (host.value?.status == HostStatus.UNKNOWN) {
             // Just opened: nobody has asked the PC yet, and it may be asleep.
-            viewModelScope.launch {
-                val fresh = c.hosts.refresh(hostId) ?: host.value
-                if (HostGating.needsWake(fresh)) wakeThenPlay(onReady) else onReady()
-            }
+            viewModelScope.launch { playAfterAsking(onReady) }
             return
         }
         if (HostGating.needsWake(host.value)) wakeThenPlay(onReady) else onReady()
+    }
+
+    /**
+     * [playWhenAwake] for a stream that stopped: always asks the PC first ([checking] meanwhile),
+     * because its last known state is from before the stream and it may have gone to sleep since.
+     */
+    fun playAgain(onReady: () -> Unit) {
+        if (_checking.value || wakeJob?.isActive == true) return
+        _checking.value = true
+        viewModelScope.launch { try { playAfterAsking(onReady) } finally { _checking.value = false } }
+    }
+
+    private suspend fun playAfterAsking(onReady: () -> Unit) {
+        if (HostGating.needsWakeNow(host.value) { c.hosts.refresh(hostId) }) wakeThenPlay(onReady) else onReady()
     }
 
     private fun wakeThenPlay(onReady: () -> Unit) {
@@ -121,7 +134,7 @@ class HostActionsViewModel(private val c: AppContainer, val hostId: String, priv
     }
 
     private val _checking = MutableStateFlow(false)
-    /** True while [retry] asks the host again. */
+    /** True while [retry] or [playAgain] asks the host again. */
     val checking = _checking.asStateFlow()
 
     /** Asks the host again now; its games reload as soon as it answers. */
@@ -144,6 +157,25 @@ class HostActionsViewModel(private val c: AppContainer, val hostId: String, priv
         wakeJob = null
         pendingPlay = null
         _wake.value = null
+    }
+
+    private val _addressChecks = MutableStateFlow<Map<String, PcAddressCheck>>(emptyMap())
+    /** Who answers at each address; one that isn't in here yet is still being asked. */
+    val addressChecks = _addressChecks.asStateFlow()
+    private var checkJob: Job? = null
+
+    /** Asks every address in [texts] at once (while the Addresses dialog is open). */
+    fun checkAddresses(texts: List<String>) {
+        checkJob?.cancel()
+        _addressChecks.value = emptyMap()
+        checkJob = viewModelScope.launch {
+            texts.forEach { a -> launch { val r = c.hosts.checkAddress(hostId, a); _addressChecks.update { it + (a to r) } } }
+        }
+    }
+
+    /** Adds, changes or removes an address; [done] gets null, or what is wrong with it. */
+    fun editAddress(old: String?, new: String?, done: (String?) -> Unit) {
+        viewModelScope.launch { done(c.hosts.editAddress(hostId, old, new).exceptionOrNull()?.let { it.message ?: "Couldn't save it. Try again." }) }
     }
 
     fun loadCommands(force: Boolean = false) {
