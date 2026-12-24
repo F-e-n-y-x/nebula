@@ -1,8 +1,10 @@
 package io.github.fenyx.nebula.engine
 
 import android.app.Activity
+import android.content.Context
 import android.content.SharedPreferences
 import android.content.pm.ActivityInfo
+import android.net.ConnectivityManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -131,7 +133,7 @@ class StreamSession internal constructor(
     val backgrounded: StateFlow<Boolean> = _backgrounded.asStateFlow()
 
     private val graceExpired = Runnable {
-        LimeLog.info("Background grace period of ${background.graceMs} ms expired; disconnecting")
+        LimeLog.info("Background grace period expired; disconnecting")
         disconnect()
     }
 
@@ -314,11 +316,12 @@ class StreamSession internal constructor(
      */
     fun detachSurface() {
         if (ended.get() || _backgrounded.value) return
-        if (background.graceMs <= 0 || !isConnected) {
+        val graceMs = background.graceMs(metered = isMetered())
+        if (graceMs <= 0 || !isConnected) {
             disconnect()
             return
         }
-        LimeLog.info("Surface gone; keeping the session for ${background.graceMs} ms")
+        LimeLog.info("Surface gone; keeping the session for $graceMs ms")
         _backgrounded.value = true
         link.onBackground(true)
         if (!background.keepAudio) {
@@ -329,8 +332,11 @@ class StreamSession internal constructor(
         haptics?.setForeground(false)
         framegenController.release(decoder)
         upscaler.release(decoder)
-        main.postDelayed(graceExpired, background.graceMs)
+        main.postDelayed(graceExpired, graceMs)
     }
+
+    private fun isMetered(): Boolean =
+        (activity.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager)?.isActiveNetworkMetered == true
 
     /** Called by [NebulaEngine.startStream] before [start], so the audio renderer can use it. */
     internal fun useAudioHaptics(driver: AudioHapticsDriver?) {
@@ -804,10 +810,6 @@ private const val LOCK_KEYS_MS = 80L
 /** V+ waits this long for the host's first cursor update before going back to the in-video cursor. */
 internal const val CURSOR_TIMEOUT_MS = 1500L
 
-/**
- * What happens when the stream's surface goes away. [graceMs] = 0 disconnects at once; otherwise
- * the session waits that long for a new surface. [keepAudio] keeps host audio playing meanwhile.
- */
 /** Frame generation settings applied to a live stream ([LiveSettings]). */
 internal val LIVE_FRAMEGEN_KEYS = setOf(
     FramegenKeys.ENABLED, FramegenKeys.ADAPTIVE, FramegenKeys.MULTIPLIER, FramegenKeys.QUALITY_PRESET,
@@ -815,7 +817,14 @@ internal val LIVE_FRAMEGEN_KEYS = setOf(
     FramegenKeys.PRESENT_REAL_FIRST, FramegenKeys.THERMAL_GUARD,
 )
 
-data class BackgroundPolicy(val graceMs: Long = 60_000, val keepAudio: Boolean = false)
+/**
+ * What happens when the stream's surface goes away. [graceMs] = 0 disconnects at once; otherwise
+ * the session waits that long for a new surface, or [meteredGraceMs] on mobile data, because the PC
+ * keeps sending video. [keepAudio] keeps host audio playing meanwhile.
+ */
+data class BackgroundPolicy(val graceMs: Long = 60_000, val keepAudio: Boolean = false, val meteredGraceMs: Long = graceMs) {
+    fun graceMs(metered: Boolean): Long = if (metered) meteredGraceMs else graceMs
+}
 
 /** Maps a decoder stats window onto [StreamStats]; [measuredMbps] is null until measured. */
 internal fun PerformanceInfo.toStreamStats(measuredMbps: Double?, previous: StreamStats): StreamStats = StreamStats(

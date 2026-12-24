@@ -416,7 +416,7 @@ private fun BackgroundSection() {
     val prefs = remember { LegacyPrefs(ctx) }
     var grace by remember { mutableStateOf((prefs.prefs.all[BACKGROUND_GRACE_KEY] as? Int) ?: 60) }
     Column(Modifier.widthIn(max = s.dp(720))) {
-        Setting("Keep a backgrounded stream for", "Switching apps, the notification shade or locking the screen keeps the stream connected this long, then disconnects. 0 disconnects at once.") {
+        Setting("Keep a backgrounded stream for", "Switching apps, the notification shade or locking the screen keeps the stream connected this long, then disconnects. 0 disconnects at once. Until you choose a time it is 60 seconds, and 15 on mobile data, because the PC keeps sending.") {
             SliderField(
                 label = "Background grace period", value = grace.toFloat(), range = 0f..600f, step = 5f, unit = "s",
                 onValueChange = { v -> grace = v.roundToInt(); prefs.put(BACKGROUND_GRACE_KEY, grace) },
