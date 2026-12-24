@@ -106,7 +106,7 @@ class ReportBuilderTest {
         assertTrue(notes.any { "2.4 GHz" in it })
         assertTrue(notes.any { "Weak Wi-Fi" in it })
         assertTrue(notes.any { "72 Mbps" in it })
-        assertTrue(slow.highlights.any { it.level == Level.WARN && it.text.startsWith("Wi-Fi 2.4 GHz") })
+        assertTrue(slow.highlights.any { it.level == Level.WARN && it.text.startsWith("Wi-Fi · 2.4 GHz") })
     }
 
     @Test
