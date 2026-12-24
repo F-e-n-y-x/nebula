@@ -452,16 +452,21 @@ class NebulaEngine private constructor(context: Context) {
 
     /**
      * V+'s "When Moonlight goes to the background" choice; unset means keep the stream connected.
-     * The grace period is Nebula's own setting (seconds, default 60).
+     * The grace period is Nebula's own setting (seconds). Unset it is 60, and 15 on mobile data: the PC
+     * keeps sending meanwhile.
      */
     private fun backgroundPolicy(context: Context): BackgroundPolicy {
         val sp = context.getSharedPreferences(context.packageName + "_preferences", Context.MODE_PRIVATE)
-        val grace = (sp.all[BACKGROUND_GRACE_KEY] as? Int ?: DEFAULT_BACKGROUND_GRACE_S).coerceAtLeast(0) * 1000L
+        val chosen = (sp.all[BACKGROUND_GRACE_KEY] as? Int)?.coerceAtLeast(0)
+        val grace = (chosen ?: DEFAULT_BACKGROUND_GRACE_S) * 1000L
+        val metered = (chosen ?: METERED_BACKGROUND_GRACE_S) * 1000L
         return when (sp.getString("list_background_stream_behavior", null)) {
             "disconnect", "resume" -> BackgroundPolicy(graceMs = 0)
             "keep_audio" -> BackgroundPolicy(graceMs = grace, keepAudio = true)
-            "keep_connected" -> BackgroundPolicy(graceMs = grace, keepAudio = false)
-            else -> BackgroundPolicy(graceMs = grace, keepAudio = sp.getBoolean("checkbox_background_audio", false))
+            "keep_connected" -> BackgroundPolicy(graceMs = grace, keepAudio = false, meteredGraceMs = metered)
+            else -> sp.getBoolean("checkbox_background_audio", false).let { audio ->
+                BackgroundPolicy(graceMs = grace, keepAudio = audio, meteredGraceMs = if (audio) grace else metered)
+            }
         }
     }
 
@@ -530,6 +535,7 @@ class NebulaEngine private constructor(context: Context) {
         /** Seconds a backgrounded stream stays connected (SharedPreferences Int). */
         const val BACKGROUND_GRACE_KEY = "nebula_background_grace_s"
         const val DEFAULT_BACKGROUND_GRACE_S = 60
+        const val METERED_BACKGROUND_GRACE_S = 15
         /** The user's own device part of the pairing name (SharedPreferences String). */
         const val PAIRING_DEVICE_NAME_KEY = "nebula_pairing_device_name"
 
