@@ -56,6 +56,8 @@ data class RunningGame(
     val connectedClients: Int? = null,
     /** False when the PC started something it can't follow (a launcher that handed off): it runs until quit. */
     val tracked: Boolean = true,
+    /** Why the PC shows its desktop although a virtual display was asked for, in its own words. */
+    val displayError: String? = null,
 )
 
 /** Whether a host-linked action is offered. */

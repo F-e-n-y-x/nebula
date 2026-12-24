@@ -162,6 +162,7 @@ object NovaApi {
             connectedClients = if (o.has("connected_clients") && !o.isNull("connected_clients")) o.optInt("connected_clients", 0) else null,
             fromNova = true,
             tracked = !(o.has("tracked") && !o.isNull("tracked") && !o.optBoolean("tracked", true)),
+            displayError = o.optString("display_error").trim().takeIf { it.isNotEmpty() && it != "null" },
         )
     }
 

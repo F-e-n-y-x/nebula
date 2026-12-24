@@ -192,6 +192,7 @@ class EngineHostRepository(private val engine: NebulaEngine, private val display
                     },
                     connectedClients = r.connectedClients,
                     tracked = r.tracked,
+                    displayError = r.displayError,
                 )
             }
         }.recoverCatching { throw IllegalStateException(if (it is java.io.IOException) "Couldn't reach the PC." else it.message ?: "Couldn't ask the PC.") }

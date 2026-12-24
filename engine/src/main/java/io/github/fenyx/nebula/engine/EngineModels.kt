@@ -206,6 +206,8 @@ data class RunningApp(
      * it counts as running until quit. Hosts that don't say are tracked.
      */
     val tracked: Boolean = true,
+    /** Why it shows the desktop although a virtual display was asked for; null when it got what it asked for. */
+    val displayError: String? = null,
 )
 
 /** A host the user removed that answers on this network. */
