@@ -40,6 +40,15 @@ class NovaApiTest {
         )
     }
 
+    @Test fun `parses the addresses a host reports and skips bad ones`() {
+        val caps = NovaApi.parseCapabilities(
+            """{"nova":true,"version":"0.4.1","features":[],"addresses":[
+                {"address":"192.168.1.5","port":47989,"kind":"lan"},{"address":"100.101.102.103","port":48989,"kind":"tailscale"},
+                {"address":"not an address","port":1},{"address":"10.0.0.1","port":0},"x"]}""",
+        )!!
+        assertEquals(listOf("192.168.1.5", "100.101.102.103:48989"), caps.addresses.map { it.text })
+    }
+
     @Test fun `parses app entries`() {
         val apps = NovaApi.parseApps(
             """[{"id":"steam-570","appid":881,"name":"Dota 2","running":true,

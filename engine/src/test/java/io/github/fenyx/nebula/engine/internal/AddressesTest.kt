@@ -193,6 +193,24 @@ class AddressesTest {
         assertEquals(HostState.ONLINE, repo.hostList.single().state)
     }
 
+    @Test fun `the PC's own Tailscale address is saved once, and stays away when removed`() = runTest {
+        backend.novaJson = mapOf(
+            NovaApi.CAPABILITIES to """{"nova":true,"version":"0.4.1","features":[],"addresses":[
+                {"address":"192.168.7.7","kind":"lan","port":47989},{"address":"$INTERNET","port":47989},
+                {"address":"$TAILSCALE","kind":"tailscale","port":47989}]}""",
+        )
+        val repo = repo()
+        val id = repo.addPaired()
+        repo.refresh(id)
+        assertEquals(listOf(HOME, TAILSCALE), repo.texts())
+        assertEquals("saved", listOf(tuple(HOME), tuple(TAILSCALE)), store.saved[id]!!.userAddresses)
+
+        assertEquals(AddressEdit.SAVED, repo.editAddress(id, TAILSCALE, null))
+        val restarted = repo() // asks for the capabilities again
+        restarted.refresh(id)
+        assertEquals(listOf(HOME), restarted.texts())
+    }
+
     @Test fun `what the PC says over Tailscale doesn't replace its home address`() = runTest {
         val repo = repo()
         backend.localIp = HOME

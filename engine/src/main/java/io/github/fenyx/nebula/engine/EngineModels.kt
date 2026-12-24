@@ -85,6 +85,8 @@ data class NovaCapabilities(
     val version: String,
     val features: Set<String>,
     val permissions: Set<String>? = null,
+    /** Where else the host can be reached, as it says itself (Nova 0.4.1 and later). */
+    val addresses: List<HostAddress> = emptyList(),
 ) {
     /** True when the host implements the named /nova/v1 feature (e.g. "apps", "art", "details"). */
     fun has(feature: String): Boolean = feature in features

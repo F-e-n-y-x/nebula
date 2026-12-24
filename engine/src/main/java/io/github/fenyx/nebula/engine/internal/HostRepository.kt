@@ -4,6 +4,7 @@ import com.limelight.LimeLog
 import com.limelight.nvstream.http.ComputerDetails
 import com.limelight.nvstream.http.NvApp
 import com.limelight.nvstream.http.PairingManager.PairState
+import io.github.fenyx.nebula.engine.HostAddress
 import io.github.fenyx.nebula.engine.AddressCheck
 import io.github.fenyx.nebula.engine.AddressEdit
 import io.github.fenyx.nebula.engine.AddressKind
@@ -726,11 +727,28 @@ class HostRepository(
     private fun probeNova(hostId: String, details: ComputerDetails) {
         if (nova.containsKey(hostId) || details.serverCert == null) return
         try {
-            nova[hostId] = backend.novaJson(details, NovaApi.CAPABILITIES)?.let(NovaApi::parseCapabilities)
+            val answer = backend.novaJson(details, NovaApi.CAPABILITIES)?.let(NovaApi::parseCapabilities)
+            nova[hostId] = answer
+            answer?.let { learnTailscale(hostId, details, it.addresses) }
         } catch (e: Exception) {
             // Transient (timeout, TLS hiccup): probe again on the next poll.
             LimeLog.info("Nova capability probe failed for ${details.name}: ${e.message}")
         }
+    }
+
+    /**
+     * Saves the Tailscale addresses a paired host reports, so it is found away from home without typing
+     * anything. One the user removed stays removed; other kinds are left to serverinfo and the user.
+     */
+    private fun learnTailscale(hostId: String, details: ComputerDetails, reported: List<HostAddress>) {
+        val tailscale = reported.filter { it.network == AddressNetwork.TAILSCALE }.map { ComputerDetails.AddressTuple(it.address, it.port) }
+        synchronized(details) {
+            val new = tailscale.distinct() - details.allAddresses().toSet() - details.removedAddresses
+            if (new.isEmpty() || known[hostId] !== details) return
+            details.userAddresses += new
+            store.save(details)
+        }
+        LimeLog.info("Saved the Tailscale address of ${details.name}")
     }
 
     private fun savedApps(hostId: String): List<HostApp>? =
