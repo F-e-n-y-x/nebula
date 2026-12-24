@@ -1,5 +1,6 @@
 package io.github.fenyx.nebula.engine.framegen
 
+import io.github.fenyx.nebula.engine.diagnostics.ProcessDeath
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -154,6 +155,7 @@ object SelfTestEvaluator {
         fingerprint: String,
         nowMs: Long,
         crashedAt: String? = null,
+        crash: ProcessDeath? = null,
     ): SelfTestReport {
         val checks = mutableListOf<SelfTestCheck>()
         val raw = buildMap {
@@ -161,6 +163,12 @@ object SelfTestEvaluator {
             dllProbe?.let { put("dll", it) }
             benchmark?.let { put("benchmark", it) }
             crashedAt?.let { put("crashed_at", it) }
+            crash?.let { put("crash", it.details) }
+        }
+        fun ended(what: String, process: String = "the test process") = when {
+            crash == null -> "$what crashed $process"
+            crash.crashed -> "$what crashed $process: ${crash.summary}"
+            else -> "$process was stopped during this step: ${crash.summary}"
         }
         fun add(id: String, title: String, ok: Boolean, detail: String) { checks += SelfTestCheck(id, title, ok, detail) }
 
@@ -170,10 +178,10 @@ object SelfTestEvaluator {
         val deviceOk = checks.all { it.passed }
 
         val kv = caps?.let(::keyValues).orEmpty()
-        val gpu = kv["gpu"]?.replace('_', ' ') ?: ""
+        val gpu = gpuName(caps)
         if (deviceOk) {
             if (crashedAt == "caps") {
-                add("vulkan", "Vulkan 1.1", false, "the Vulkan driver crashed the test process")
+                add("vulkan", "Vulkan 1.1", false, ended("the Vulkan driver"))
             } else {
                 val api = kv["api"]?.split('.')?.mapNotNull { it.toIntOrNull() }.orEmpty()
                 val vk11 = kv["vulkan"] == "1" && api.size >= 2 && (api[0] > 1 || api[1] >= 1)
@@ -206,7 +214,7 @@ object SelfTestEvaluator {
         val dllOk = dllProbe?.startsWith("lossless-dll-ok") == true
         add("dll", "Lossless.dll shaders translate", dllOk, when {
             dllProbe == null -> "no Lossless.dll imported"
-            crashedAt == "dll" -> "translating the DLL crashed the test process"
+            crashedAt == "dll" -> ended("translating the DLL")
             else -> dllProbe
         })
         if (!dllOk) return SelfTestReport(SelfTestVerdict.FAILED, checks, null, gpu, fingerprint, nowMs, raw)
@@ -214,7 +222,7 @@ object SelfTestEvaluator {
         val bench = BenchmarkResult.parse(benchmark)
         if (bench == null) {
             add("benchmark", "Generate frames", false, when {
-                crashedAt == "benchmark" -> "the benchmark crashed the test process"
+                crashedAt == "benchmark" -> ended("the benchmark")
                 benchmark == null -> "benchmark did not run"
                 else -> benchmark.removePrefix("error=")
             })
@@ -230,6 +238,9 @@ object SelfTestEvaluator {
         }
         return SelfTestReport(verdict, checks, bench, gpu, fingerprint, nowMs, raw)
     }
+
+    /** "Adreno (TM) 830" from a caps line, or "". */
+    internal fun gpuName(caps: String?): String = caps?.let(::keyValues)?.get("gpu")?.replace('_', ' ').orEmpty()
 
     private fun flags(kv: Map<String, String>, vararg keys: String) = keys.joinToString(" ") { "$it=${kv[it] ?: "?"}" }
 

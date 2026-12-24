@@ -13,6 +13,7 @@ import android.os.Looper
 import android.os.Message
 import android.os.Messenger
 import com.limelight.LimeLog
+import io.github.fenyx.nebula.engine.diagnostics.ProcessDeath
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -47,8 +48,16 @@ class SelfTestMachine(
 
     fun start(): SelfTestState = SelfTestState.Running(FramegenSelfTestService.STAGE_ENVIRONMENT).also { state = it }
 
-    fun stage(name: String): SelfTestState {
-        if (state is SelfTestState.Running) state = SelfTestState.Running(name)
+    private var caps: String? = null
+    private var dllProbe: String? = null
+
+    /** The process starts step [name]; [caps] and [dllProbe] are the results it already has. */
+    fun stage(name: String, caps: String? = null, dllProbe: String? = null): SelfTestState {
+        if (state is SelfTestState.Running) {
+            state = SelfTestState.Running(name)
+            caps?.let { this.caps = it }
+            dllProbe?.let { this.dllProbe = it }
+        }
         return state
     }
 
@@ -56,29 +65,28 @@ class SelfTestMachine(
         SelfTestEvaluator.evaluate(raw.env, raw.caps, raw.dllProbe, raw.benchmark, fingerprint, now())
     }
 
-    /** The test process died during the current stage (typically a driver crash). */
-    fun crashed(): SelfTestState {
+    /** The test process died during the current stage (typically a driver crash); [death] says why, if known. */
+    fun crashed(death: ProcessDeath? = null): SelfTestState {
         val stage = (state as? SelfTestState.Running)?.stage ?: return state
         if (stage == FramegenSelfTestService.STAGE_ENVIRONMENT) {
             return finish {
                 SelfTestReport(
                     SelfTestVerdict.UNSUPPORTED,
-                    listOf(SelfTestCheck("native", "Frame generation engine library", false, "loading the engine crashed the test process")),
-                    null, "", fingerprint, now(),
+                    listOf(SelfTestCheck("native", "Frame generation engine library", false, "loading the engine crashed the test process" + (death?.let { ": ${it.summary}" } ?: ""))),
+                    null, "", fingerprint, now(), death?.let { mapOf("crash" to it.details) }.orEmpty(),
                 )
             }
         }
         return finish {
-            // Everything before the crashing stage passed, so the report blames that stage.
+            // The report blames the crashing stage and keeps what the earlier ones found.
             SelfTestEvaluator.evaluate(
                 hostEnv,
-                caps = if (stage == FramegenSelfTestService.STAGE_CAPS) null else CAPS_UNKNOWN_OK,
+                caps = caps,
                 dllProbe = when (stage) {
                     FramegenSelfTestService.STAGE_DLL -> "crashed"
-                    FramegenSelfTestService.STAGE_BENCHMARK -> "lossless-dll-ok (translated before the crash)"
-                    else -> null
+                    else -> dllProbe
                 },
-                benchmark = if (stage == FramegenSelfTestService.STAGE_BENCHMARK) "error=crashed" else null,
+                benchmark = null,
                 fingerprint = fingerprint,
                 nowMs = now(),
                 crashedAt = when (stage) {
@@ -87,7 +95,8 @@ class SelfTestMachine(
                     FramegenSelfTestService.STAGE_BENCHMARK -> "benchmark"
                     else -> "caps"
                 },
-            ).let { r -> r.copy(raw = mapOf("crashed_at" to stage)) } // the stand-in lines are not real output
+                crash = death,
+            )
         }
     }
 
@@ -95,7 +104,8 @@ class SelfTestMachine(
         SelfTestReport(
             SelfTestVerdict.FAILED,
             listOf(SelfTestCheck("timeout", "Finish in time", false, "the check took longer than ${TIMEOUT_MS / 1000} s during ${(state as? SelfTestState.Running)?.stage}")),
-            null, "", fingerprint, now(),
+            null, SelfTestEvaluator.gpuName(caps), fingerprint, now(),
+            listOfNotNull(caps?.let { "caps" to it }, dllProbe?.let { "dll" to it }).toMap(),
         )
     }
 
@@ -106,8 +116,6 @@ class SelfTestMachine(
 
     companion object {
         const val TIMEOUT_MS = 60_000L
-        /** Stand-in caps line when the crash happened after the caps stage passed. */
-        private const val CAPS_UNKNOWN_OK = "vulkan=1 api=1.1.0 ahb=1 external_memory=1 dedicated=1 ycbcr=1 robustness2=1 null_descriptor=1"
     }
 }
 
@@ -146,11 +154,13 @@ object FramegenSelfTestRunner {
     /** The run in progress; callbacks from an older (stopped) run are ignored. */
     private class Run(val request: SelfTestScheduler.Request, val machine: SelfTestMachine) {
         var connection: ServiceConnection? = null
+        var pid = 0
+        var dead = false
     }
     private var current: Run? = null
 
     /** Engine revision that the report's fingerprint includes; bump when the native pipeline changes. */
-    const val NATIVE_REVISION = "nebula-fg-2"
+    const val NATIVE_REVISION = "nebula-fg-3"
 
     /** Pause between the end of a stream and a queued check, so the decoder and GPU are released. */
     private const val AFTER_STREAM_DELAY_MS = 2_000L
@@ -244,11 +254,27 @@ object FramegenSelfTestRunner {
                 run.connection = null
             }
         }
+        /** The process is gone: ask Android why (off the main thread), then finish the report. */
+        fun died() {
+            if (current !== run || run.dead) return
+            run.dead = true
+            Thread({
+                val death = ProcessDeath.of(app, run.pid)
+                main.post { finish(machine.crashed(death)) }
+            }, "FramegenSelfTestCrash").start()
+        }
         val replies = Messenger(object : Handler(Looper.getMainLooper()) {
             override fun handleMessage(msg: Message) {
                 if (current !== run) return
                 when (msg.what) {
-                    FramegenSelfTestService.MSG_STAGE -> _state.value = machine.stage(msg.data.getString(FramegenSelfTestService.KEY_STAGE).orEmpty())
+                    FramegenSelfTestService.MSG_STAGE -> {
+                        run.pid = msg.data.getInt(FramegenSelfTestService.KEY_PID)
+                        _state.value = machine.stage(
+                            msg.data.getString(FramegenSelfTestService.KEY_STAGE).orEmpty(),
+                            caps = msg.data.getString(FramegenSelfTestService.KEY_CAPS),
+                            dllProbe = msg.data.getString(FramegenSelfTestService.KEY_DLL_PROBE),
+                        )
+                    }
                     FramegenSelfTestService.MSG_DONE -> finish(machine.done(msg.data.toRaw()))
                 }
             }
@@ -257,7 +283,7 @@ object FramegenSelfTestRunner {
             override fun onServiceConnected(name: ComponentName?, service: IBinder) {
                 if (current !== run) return
                 runCatching {
-                    service.linkToDeath({ main.post { finish(machine.crashed()) } }, 0)
+                    service.linkToDeath({ main.post { died() } }, 0)
                     Messenger(service).send(Message.obtain(null, FramegenSelfTestService.MSG_RUN).apply {
                         replyTo = replies
                         data = Bundle().apply {
@@ -268,10 +294,10 @@ object FramegenSelfTestRunner {
                             putBoolean(FramegenSelfTestService.KEY_PERFORMANCE, config.performanceMode)
                         }
                     })
-                }.onFailure { finish(machine.crashed()) }
+                }.onFailure { died() }
             }
 
-            override fun onServiceDisconnected(name: ComponentName?) = finish(machine.crashed())
+            override fun onServiceDisconnected(name: ComponentName?) = died()
         }
         run.connection = conn
         val bound = runCatching { app.bindService(Intent(app, FramegenSelfTestService::class.java), conn, Context.BIND_AUTO_CREATE) }.getOrDefault(false)
