@@ -1,5 +1,7 @@
 package io.github.fenyx.nebula.engine.internal
 
+import io.github.fenyx.nebula.engine.AddressKind
+import io.github.fenyx.nebula.engine.HostAddress
 import io.github.fenyx.nebula.engine.AppDetails
 import io.github.fenyx.nebula.engine.HostCommand
 import io.github.fenyx.nebula.engine.HostCommandList
@@ -82,6 +84,12 @@ object NovaApi {
             version = json.optString("version"),
             features = json.optJSONArray("features").strings().toSet(),
             permissions = json.optJSONArray("permissions")?.strings()?.toSet(),
+            addresses = json.optJSONArray("addresses")?.let { list ->
+                (0 until list.length()).mapNotNull { list.optJSONObject(it) }.mapNotNull { a ->
+                    val port = a.optInt("port", DEFAULT_HTTP_PORT).takeIf { it in 1..65535 } ?: return@mapNotNull null
+                    parseHostAddress(a.optString("address"))?.let { HostAddress(it.address, port, AddressKind.MANUAL) }
+                }
+            }.orEmpty(),
         )
     }
 
