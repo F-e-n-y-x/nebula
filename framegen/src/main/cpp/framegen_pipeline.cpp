@@ -1027,7 +1027,9 @@ AhbPtr allocateOwnedColorAhb(uint32_t width, uint32_t height, uint32_t ahbFormat
         .format = ahbFormat,
         .usage = AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE |
                  AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT |
-                 AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN,
+                 AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN |
+                 // Compute shaders write these images: Vulkan requires this for storage images.
+                 AHARDWAREBUFFER_USAGE_GPU_DATA_BUFFER,
         .stride = 0,
         .rfu0 = 0,
         .rfu1 = 0,
@@ -1035,7 +1037,13 @@ AhbPtr allocateOwnedColorAhb(uint32_t width, uint32_t height, uint32_t ahbFormat
 
     AHardwareBuffer* raw = nullptr;
     if (AHardwareBuffer_allocate(&desc, &raw) != 0 || raw == nullptr) {
-        throw std::runtime_error("AHardwareBuffer_allocate failed");
+        // An allocator that refuses the storage flag for a color format: as before, without it.
+        LOGW("AHardwareBuffer %ux%u format=%u: no storage usage on this device", width, height, ahbFormat);
+        desc.usage &= ~static_cast<uint64_t>(AHARDWAREBUFFER_USAGE_GPU_DATA_BUFFER);
+        raw = nullptr;
+        if (AHardwareBuffer_allocate(&desc, &raw) != 0 || raw == nullptr) {
+            throw std::runtime_error("AHardwareBuffer_allocate failed");
+        }
     }
     return AhbPtr(raw);
 }
@@ -1247,6 +1255,8 @@ ImportedImage createDeviceColorImage(VkDevice device,
 }
 
 std::vector<uint8_t> loadTranslatedShader(const std::string& name) {
+    // The last of these lines names the shader when a driver crashes while building it.
+    LOGI("shader %s", name.c_str());
     return Extract::translateShader(Extract::getShader(name));
 }
 
@@ -3932,18 +3942,22 @@ std::string runLsfgBenchmark(int width, int height, int frames, float flowScale,
     bool initialized = false;
     try {
         const auto t0 = std::chrono::steady_clock::now();
+        LOGI("nebula benchmark: %s %ux%u flow=%.2f", api.name, w, h, static_cast<double>(flow));
         Extract::extractShaders();
         AhbPtr in0 = allocateOwnedColorAhb(w, h, AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM);
         AhbPtr in1 = allocateOwnedColorAhb(w, h, AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM);
         AhbPtr outAhb = allocateOwnedColorAhb(w, h, AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM);
         setenv("DISABLE_LSFG", "1", 1); // NOLINT(concurrency-mt-unsafe)
+        LOGI("nebula benchmark: buffers ready, creating the device");
         api.initialize(kFirstAvailableDeviceUuid, false, flow, kGenerationCount, loadTranslatedShader);
         initialized = true;
+        LOGI("nebula benchmark: device ready, creating the context");
         std::vector<AHardwareBuffer*> outs{outAhb.get()};
         const int32_t ctx = api.createContextFromAHB(in0.get(), in1.get(), outs, VkExtent2D{w, h},
                                                      VK_FORMAT_R8G8B8A8_UNORM);
         unsetenv("DISABLE_LSFG"); // NOLINT(concurrency-mt-unsafe)
         const auto t1 = std::chrono::steady_clock::now();
+        LOGI("nebula benchmark: context ready, generating frames");
         std::vector<double> ms;
         ms.reserve(static_cast<size_t>(count));
         const std::vector<int> noSems;
@@ -3952,6 +3966,7 @@ std::string runLsfgBenchmark(int width, int height, int frames, float flowScale,
             api.presentContext(ctx, -1, noSems);
             api.waitIdle();
             const auto b = std::chrono::steady_clock::now();
+            if (i < 3) LOGI("nebula benchmark: frame %d done", i + 1);
             ms.push_back(std::chrono::duration<double, std::milli>(b - a).count());
         }
         api.deleteContext(ctx);
