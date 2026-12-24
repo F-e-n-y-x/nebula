@@ -2,6 +2,7 @@ package io.github.f_e_n_y_x.nebula.ui.screens
 
 import io.github.f_e_n_y_x.nebula.controls.OutsideTouch
 import io.github.f_e_n_y_x.nebula.domain.MicUi
+import io.github.f_e_n_y_x.nebula.domain.ScreenShape
 import io.github.f_e_n_y_x.nebula.framegen.FramegenPanelState
 import io.github.f_e_n_y_x.nebula.settings.GyroMode
 import io.github.fenyx.nebula.engine.framegen.UpscalerMode
@@ -25,7 +26,9 @@ enum class QuickToggle(val id: String, val label: String) {
     MOUSE_BAR("mouse_bar", "Mouse bar"),
     LAYOUT("layout", "Layout"),
     ABR("abr", "Adaptive"),
-    AUTO_KEYBOARD("auto_keyboard", "Auto keys");
+    AUTO_KEYBOARD("auto_keyboard", "Auto keys"),
+    AVOID_CAMERA("avoid_camera", "Avoid camera"),
+    AVOID_CORNERS("avoid_corners", "Avoid corners");
 
     /** What the long name reads as in the editor and to TalkBack. */
     val longLabel: String get() = when (this) {
@@ -43,6 +46,15 @@ enum class QuickToggle(val id: String, val label: String) {
         LAYOUT -> "Next layout of the layout set"
         ABR -> "Adaptive bitrate"
         AUTO_KEYBOARD -> "Keyboard for PC text fields"
+        AVOID_CAMERA -> "Avoid the camera"
+        AVOID_CORNERS -> "Avoid rounded corners"
+    }
+
+    /** Whether it can do anything on this [screen]: no camera or rounded corners, no toggle for them. */
+    fun fits(screen: ScreenShape): Boolean = when (this) {
+        AVOID_CAMERA -> screen.hasCamera
+        AVOID_CORNERS -> screen.hasCorners
+        else -> true
     }
 
     companion object {
@@ -63,6 +75,7 @@ object QuickToggles {
     val DEFAULT: List<QuickToggle> = listOf(
         QuickToggle.CONTROLS, QuickToggle.OUTSIDE_TOUCH, QuickToggle.FRAMEGEN, QuickToggle.UPSCALER,
         QuickToggle.STATS, QuickToggle.GYRO, QuickToggle.MIC, QuickToggle.KEYBOARD,
+        QuickToggle.AVOID_CAMERA, QuickToggle.AVOID_CORNERS,
     )
 
     /** Never saved: [DEFAULT]. Saved empty: none (the user removed them all). Unknown ids are dropped. */

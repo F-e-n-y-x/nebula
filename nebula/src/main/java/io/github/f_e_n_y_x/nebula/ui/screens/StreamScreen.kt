@@ -457,7 +457,7 @@ fun StreamScreen(container: AppContainer, nav: Navigator, hostId: String, gameId
     if (container.isDemo) LaunchedEffect(Unit) { vm.attach(StreamTarget.None) }
 
     // Turning the phone around moves the camera to the other side without a configuration change.
-    val shape by androidx.compose.runtime.produceState(screenShape(ctx), ctx) {
+    val screen by androidx.compose.runtime.produceState(screenShape(ctx), ctx) {
         val dm = ctx.getSystemService(android.content.Context.DISPLAY_SERVICE) as android.hardware.display.DisplayManager
         val l = object : android.hardware.display.DisplayManager.DisplayListener {
             override fun onDisplayAdded(id: Int) = Unit
@@ -468,6 +468,9 @@ fun StreamScreen(container: AppContainer, nav: Navigator, hostId: String, gameId
         value = screenShape(ctx)
         awaitDispose { dm.unregisterDisplayListener(l) }
     }
+    // Camera or corner toggle flipped mid-stream: the picture moves at once, then a virtual display takes the new size.
+    var edgesInUse by remember { mutableStateOf(ui.edges) }
+    LaunchedEffect(ui.edges) { if (ui.edges != edgesInUse) { edgesInUse = ui.edges; vm.fitToEdges() } }
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
         val density = LocalDensity.current
         val cw = with(density) { maxWidth.toPx() }
@@ -478,7 +481,7 @@ fun StreamScreen(container: AppContainer, nav: Navigator, hostId: String, gameId
         LaunchedEffect(vh > vw) { zoom = 1f; panX = 0f; panY = 0f }
         // Virtual display already matches this screen: show it pixel for pixel unless told otherwise.
         val scale = if (mode == DisplayMode.VIRTUAL && !ui.scaleVirtual) ScaleMode.FIT else ui.scaleMode
-        val base = videoRectOn(shape, ui.edges, scale, cw, ch, vw, vh, ui.position, ui.offsetX, ui.offsetY)
+        val base = videoRectOn(screen, ui.edges, scale, cw, ch, vw, vh, ui.position, ui.offsetX, ui.offsetY)
         val framed = zoomed(base, zoom, panX, panY, cw, ch)
         // This device's keyboard over a focused PC text field: lift the picture so the line being
         // typed on stays in view (the touch mapping moves with it).
@@ -757,6 +760,7 @@ fun StreamScreen(container: AppContainer, nav: Navigator, hostId: String, gameId
                 gameKey = gameKey,
                 zoomed = zoom > 1.001f,
                 cursorMode = remoteCursor.mode,
+                screen = screen,
                 resolution = LiveResolutionUi(
                     current = (switchState as? SwitchState.Streaming)?.mode?.takeIf { live },
                     state = switchState,

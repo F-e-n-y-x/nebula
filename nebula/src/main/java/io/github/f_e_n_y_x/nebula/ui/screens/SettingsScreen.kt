@@ -83,6 +83,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.f_e_n_y_x.nebula.AppContainer
 import io.github.f_e_n_y_x.nebula.BuildConfig
 import io.github.f_e_n_y_x.nebula.domain.ScreenEdges
+import io.github.f_e_n_y_x.nebula.domain.ScreenShape
 import io.github.f_e_n_y_x.nebula.domain.PortraitStreaming
 import io.github.f_e_n_y_x.nebula.domain.model.DisplayMode
 import io.github.f_e_n_y_x.nebula.domain.model.Resolution
@@ -427,6 +428,19 @@ private fun BackgroundSection() {
 private const val BACKGROUND_GRACE_KEY = "nebula_background_grace_s"
 
 /** Nebula's own scaling choice; also keeps V+'s stretch checkbox in sync for the engine. */
+/** Keep the picture clear of the camera and the rounded corners, where this [screen] has them (Settings and the stream menu). */
+@Composable
+internal fun EdgeToggles(screen: ScreenShape, edges: ScreenEdges, prefs: LegacyPrefs, onChange: (ScreenEdges) -> Unit = {}) {
+    if (screen.hasCamera) ToggleRow(
+        "Avoid the camera", "The game sits beside the camera instead of under it, with black there.",
+        edges.avoidCamera,
+    ) { prefs.put(ScreenEdges.CAMERA_KEY, it); onChange(edges.copy(avoidCamera = it)) }
+    if (screen.hasCorners) ToggleRow(
+        "Avoid rounded corners", "Makes the game slightly smaller so the corners don't cut anything off.",
+        edges.avoidCorners,
+    ) { prefs.put(ScreenEdges.CORNERS_KEY, it); onChange(edges.copy(avoidCorners = it)) }
+}
+
 @Composable
 private fun ScalingSection() {
     val s = Nebula.scale
@@ -437,14 +451,7 @@ private fun ScalingSection() {
     val shape = remember { screenShape(ctx) }
     var edges by remember { mutableStateOf(screenEdges(ctx)) }
     Column(Modifier.widthIn(max = s.dp(720)), verticalArrangement = Arrangement.spacedBy(s.dp(14))) {
-        if (shape.hasCamera) ToggleRow(
-            "Avoid the camera", "The game sits beside the camera instead of under it, with black there.",
-            edges.avoidCamera,
-        ) { edges = edges.copy(avoidCamera = it); prefs.put(ScreenEdges.CAMERA_KEY, it) }
-        if (shape.hasCorners) ToggleRow(
-            "Avoid rounded corners", "Makes the game slightly smaller so the corners don't cut anything off.",
-            edges.avoidCorners,
-        ) { edges = edges.copy(avoidCorners = it); prefs.put(ScreenEdges.CORNERS_KEY, it) }
+        EdgeToggles(shape, edges, prefs) { edges = it }
         if (edges != ScreenEdges.Full) {
             val size = shape.size(edges).let { "${maxOf(it.width, it.height)}×${minOf(it.width, it.height)}" }
             Text("From the next stream, Virtual display uses $size on this screen: sharp, not stretched.", style = Nebula.type.label, color = NebulaColors.textMuted)

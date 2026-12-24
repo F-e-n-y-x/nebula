@@ -27,7 +27,9 @@ import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.MicOff
 import androidx.compose.material.icons.outlined.Mouse
 import androidx.compose.material.icons.outlined.NetworkCheck
+import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.QueryStats
+import androidx.compose.material.icons.outlined.RoundedCorner
 import androidx.compose.material.icons.outlined.ScreenRotation
 import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.material.icons.outlined.SwapHoriz
@@ -62,6 +64,8 @@ import androidx.compose.ui.unit.dp
 import io.github.f_e_n_y_x.nebula.controls.ControlsProfile
 import io.github.f_e_n_y_x.nebula.controls.OutsideTouch
 import io.github.f_e_n_y_x.nebula.domain.MicUi
+import io.github.f_e_n_y_x.nebula.domain.ScreenEdges
+import io.github.f_e_n_y_x.nebula.domain.ScreenShape
 import io.github.f_e_n_y_x.nebula.domain.model.PostProcessStats
 import io.github.f_e_n_y_x.nebula.framegen.FramegenMenuState
 import io.github.f_e_n_y_x.nebula.framegen.FramegenPanelState
@@ -116,9 +120,12 @@ fun QuickToggleStrip(
     onAbr: (Boolean) -> Unit = {},
     /** The PC reports text field focus (Nova `text_context`, or a host that doesn't say). */
     textFields: Boolean = true,
+    /** This screen, for the camera and corner toggles. */
+    screen: ScreenShape,
 ) {
     val s = Nebula.scale
     val shown = remember(tick) { QuickToggles.read(prefs.prefs.all) }
+    val here = shown.filter { it.fits(screen) }
     var editing by remember { mutableStateOf(false) }
     // The focused tile goes away when the editor opens (and the editor when it closes): move
     // focus with it, or a remote's D-pad would be left on the footer.
@@ -165,6 +172,8 @@ fun QuickToggleStrip(
         QuickToggle.LAYOUT -> QuickTileState.layout(setLayout)
         QuickToggle.ABR -> QuickTileState.switch(abrOn)
         QuickToggle.AUTO_KEYBOARD -> QuickTileState.autoKeyboard(ui.textFieldKeyboard, textFields)
+        QuickToggle.AVOID_CAMERA -> QuickTileState.switch(ui.edges.avoidCamera)
+        QuickToggle.AVOID_CORNERS -> QuickTileState.switch(ui.edges.avoidCorners)
     }
 
     fun tap(t: QuickToggle, st: QuickTileState) {
@@ -210,6 +219,8 @@ fun QuickToggleStrip(
             QuickToggle.LAYOUT -> onNextLayout()
             QuickToggle.ABR -> onAbr(!abrOn)
             QuickToggle.AUTO_KEYBOARD -> prefs.put(TextFieldKeyboard.KEY, TextFieldKeyboard.next(ui.textFieldKeyboard).id)
+            QuickToggle.AVOID_CAMERA -> prefs.put(ScreenEdges.CAMERA_KEY, !ui.edges.avoidCamera)
+            QuickToggle.AVOID_CORNERS -> prefs.put(ScreenEdges.CORNERS_KEY, !ui.edges.avoidCorners)
         }
     }
 
@@ -226,10 +237,10 @@ fun QuickToggleStrip(
         }
         if (editing) {
             QuickToggleEditor(shown, editorFirst, onChange = { prefs.put(QuickToggles.KEY, QuickToggles.encode(it)) }, onReset = { prefs.put(QuickToggles.KEY, null) })
-        } else if (shown.isEmpty()) {
+        } else if (here.isEmpty()) {
             Text("No quick settings. Edit to choose some.", style = Nebula.type.label, color = NebulaColors.textMuted)
         } else {
-            shown.chunked(COLUMNS).forEachIndexed { row, items ->
+            here.chunked(COLUMNS).forEachIndexed { row, items ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(s.dp(8))) {
                     items.forEachIndexed { i, t ->
                         val st = state(t)
@@ -263,6 +274,8 @@ private fun icon(t: QuickToggle, st: QuickTileState): ImageVector = when (t) {
     QuickToggle.LAYOUT -> Icons.Outlined.SwapHoriz
     QuickToggle.ABR -> Icons.Outlined.NetworkCheck
     QuickToggle.AUTO_KEYBOARD -> if (st.on) Icons.Outlined.KeyboardAlt else Icons.Outlined.KeyboardHide
+    QuickToggle.AVOID_CAMERA -> Icons.Outlined.PhotoCamera
+    QuickToggle.AVOID_CORNERS -> Icons.Outlined.RoundedCorner
 }
 
 @Composable
