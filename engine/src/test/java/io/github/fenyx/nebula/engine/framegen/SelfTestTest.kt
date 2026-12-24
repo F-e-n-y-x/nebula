@@ -1,5 +1,6 @@
 package io.github.fenyx.nebula.engine.framegen
 
+import io.github.fenyx.nebula.engine.diagnostics.ProcessDeath
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -109,7 +110,7 @@ class SelfTestTest {
     }
 
     @Test fun `a crash blames the running stage`() {
-        fun crashIn(stage: String) = machine().apply { start(); stage(stage) }.crashed() as SelfTestState.Done
+        fun crashIn(stage: String) = machine().apply { start(); stage(stage, caps = adreno830.takeIf { stage != "caps" }, dllProbe = dllOk.takeIf { stage == "benchmark" }) }.crashed() as SelfTestState.Done
         val caps = crashIn("caps").report
         assertEquals(SelfTestVerdict.UNSUPPORTED, caps.verdict)
         assertTrue(caps.firstFailure!!.detail.contains("crashed"))
@@ -122,13 +123,32 @@ class SelfTestTest {
         assertEquals(SelfTestVerdict.UNSUPPORTED, crashIn("environment").report.verdict)
     }
 
+    @Test fun `a crash report keeps the real GPU data and says what crashed`() {
+        val m = machine().apply { start(); stage("dll", caps = adreno830); stage("benchmark", caps = adreno830, dllProbe = dllOk) }
+        val r = (m.crashed(ProcessDeath("SIGSEGV in vulkan.adreno.so", "SIGSEGV at 0x0\n#00 pc 1 vulkan.adreno.so")) as SelfTestState.Done).report
+        assertEquals("Adreno (TM) 830", r.gpu)
+        assertEquals("the benchmark crashed the test process: SIGSEGV in vulkan.adreno.so", r.firstFailure!!.detail)
+        val text = r.fullText()
+        assertTrue(text, text.contains("Vulkan 1.3.284 on Adreno (TM) 830"))
+        assertTrue(text, text.contains("raw caps: $adreno830"))
+        assertTrue(text, text.contains("#00 pc 1 vulkan.adreno.so"))
+        assertEquals(r, SelfTestReport.fromJson(r.toJson()))
+    }
+
+    @Test fun `a process that Android stopped is not called a crash`() {
+        val m = machine().apply { start(); stage("benchmark", caps = adreno830, dllProbe = dllOk) }
+        val r = (m.crashed(ProcessDeath("Android ran out of memory", "reason 3", crashed = false)) as SelfTestState.Done).report
+        assertEquals("the test process was stopped during this step: Android ran out of memory", r.firstFailure!!.detail)
+    }
+
     @Test fun `timeout fails and a reply after it is ignored`() {
         val m = machine()
         m.start()
-        m.stage("benchmark")
+        m.stage("benchmark", caps = adreno830)
         val t = m.timedOut() as SelfTestState.Done
         assertEquals(SelfTestVerdict.FAILED, t.report.verdict)
         assertTrue(t.report.firstFailure!!.detail.contains("benchmark"))
+        assertEquals("Adreno (TM) 830", t.report.gpu)
         assertEquals(t, m.done(SelfTestRaw(phone, adreno830, dllOk, bench(6.0))))
     }
 

@@ -8,6 +8,7 @@ import io.github.f_e_n_y_x.nebula.BuildConfig
 import io.github.f_e_n_y_x.nebula.domain.model.Host
 import io.github.f_e_n_y_x.nebula.domain.model.HostStatus
 import io.github.f_e_n_y_x.nebula.settings.LegacyPrefs
+import io.github.fenyx.nebula.engine.diagnostics.ProcessDeath
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -191,10 +192,12 @@ class CrashReports(
             val exits = context.getSystemService(ActivityManager::class.java)
                 .getHistoricalProcessExitReasons(null, 0, 16).filter { it.timestamp > seen }
             exits.mapNotNull { x -> exitKind(x)?.let { x to it } }.take(5).forEach { (x, kind) ->
-                // ANR traces are text; native tombstones are protobuf, so those rely on the log tail.
-                val trace = if (x.reason == ApplicationExitInfo.REASON_ANR) {
-                    runCatching { x.traceInputStream?.bufferedReader()?.use { it.readText() } }.getOrNull()
-                } else null
+                // ANR traces are text; native crash traces are protobuf (Android 12 and newer).
+                val trace = when (x.reason) {
+                    ApplicationExitInfo.REASON_ANR -> runCatching { x.traceInputStream?.bufferedReader()?.use { it.readText() } }.getOrNull()
+                    ApplicationExitInfo.REASON_CRASH_NATIVE -> ProcessDeath.tombstone(x)?.text()
+                    else -> null
+                }
                 reports.record(
                     kind,
                     "${x.description ?: kind} (process ${x.processName}, status ${x.status}, importance ${x.importance})",

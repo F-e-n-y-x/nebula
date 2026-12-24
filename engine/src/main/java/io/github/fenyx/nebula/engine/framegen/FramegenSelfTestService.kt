@@ -20,8 +20,9 @@ import com.limelight.framegen.FramegenInterceptor
  * app process. The process exits after answering.
  *
  * Protocol (Messenger): the client sends [MSG_RUN] with [KEY_DLL_PATH], [KEY_WIDTH], [KEY_HEIGHT],
- * [KEY_FLOW_SCALE] and [KEY_PERFORMANCE]. The service replies [MSG_STAGE] with [KEY_STAGE] before
- * each step and [MSG_DONE] with the raw outputs ([KEY_CAPS], [KEY_DLL_PROBE], [KEY_BENCHMARK]).
+ * [KEY_FLOW_SCALE] and [KEY_PERFORMANCE]. The service replies [MSG_STAGE] with [KEY_STAGE], its
+ * [KEY_PID] and the raw outputs so far before each step, and [MSG_DONE] with all raw outputs
+ * ([KEY_CAPS], [KEY_DLL_PROBE], [KEY_BENCHMARK]).
  */
 class FramegenSelfTestService : Service() {
     private lateinit var worker: HandlerThread
@@ -45,9 +46,10 @@ class FramegenSelfTestService : Service() {
 
     private fun run(args: Bundle, reply: Messenger) {
         fun send(what: Int, data: Bundle) = runCatching { reply.send(Message.obtain(null, what).apply { this.data = data }) }
-        fun stage(name: String) = send(MSG_STAGE, Bundle().apply { putString(KEY_STAGE, name) })
-
         val out = Bundle()
+        // With what is known so far: a crash in this stage must not take it along.
+        fun stage(name: String) = send(MSG_STAGE, Bundle(out).apply { putString(KEY_STAGE, name); putInt(KEY_PID, Process.myPid()) })
+
         stage(STAGE_ENVIRONMENT)
         val native = FramegenInterceptor.isAvailable()
         out.putInt(KEY_SDK, Build.VERSION.SDK_INT)
@@ -97,6 +99,7 @@ class FramegenSelfTestService : Service() {
         const val KEY_FLOW_SCALE = "flow"
         const val KEY_PERFORMANCE = "perf"
         const val KEY_STAGE = "stage"
+        const val KEY_PID = "pid"
         const val KEY_SDK = "sdk"
         const val KEY_ABIS = "abis"
         const val KEY_NATIVE = "native"
