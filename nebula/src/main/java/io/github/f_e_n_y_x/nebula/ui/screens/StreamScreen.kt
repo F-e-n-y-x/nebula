@@ -185,6 +185,10 @@ fun StreamScreen(container: AppContainer, nav: Navigator, hostId: String, gameId
         if (live) container.hosts.stopWatching()
         onStopOrDispose { if (live && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) container.hosts.startWatching() }
     }
+    LifecycleStartEffect(live) {
+        val wifi = if (live) StreamWifiLock.acquire(ctx) else null
+        onStopOrDispose { wifi?.release() }
+    }
     val stats = (state as? StreamState.Live)?.stats
     // A minute of stats for the graph layout.
     val history = remember { androidx.compose.runtime.mutableStateListOf<StreamStats>() }
