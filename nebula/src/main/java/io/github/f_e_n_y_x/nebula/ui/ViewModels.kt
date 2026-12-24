@@ -410,6 +410,7 @@ class StreamViewModel(private val c: AppContainer, val hostId: String, val gameI
                 if (it is StreamState.Live && !announced) {
                     announced = true
                     c.onStreamLive(g.name)
+                    if (mode == DisplayMode.VIRTUAL) viewModelScope.launch { sayWhyNoVirtualDisplay() }
                 }
                 if (it is StreamState.Ended || it is StreamState.Failed) {
                     finished = true
@@ -478,6 +479,12 @@ class StreamViewModel(private val c: AppContainer, val hostId: String, val gameI
     }
 
     fun clearSwitchNote() { _switchNote.value = null }
+
+    /** The PC streams its desktop when a virtual display can't start; say so, or it looks like the choice was ignored. */
+    private suspend fun sayWhyNoVirtualDisplay() {
+        val reason = c.hosts.running(hostId).getOrNull()?.displayError ?: return
+        _switchNote.value = SwitchNote("No virtual display, so this is the PC's desktop. $reason", ok = false)
+    }
 
     private val _rotatedFromMenu = MutableStateFlow(false)
 

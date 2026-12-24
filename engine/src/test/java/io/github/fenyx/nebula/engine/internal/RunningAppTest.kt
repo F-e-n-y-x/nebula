@@ -52,6 +52,10 @@ class RunningAppTest {
         assertNull(r.sinceEpochS)
         assertNull(r.connectedClients)
         assertEquals(NovaDisplayMode.MIRROR, r.display)
+        assertNull(r.displayError)
+        val failed = """{"running":true,"app":{"id":7,"name":"GTA V"},"display":"mirror","display_error":"Install labwc."}"""
+        assertEquals("Install labwc.", NovaApi.parseRunning(failed)!!.displayError)
+        assertNull(NovaApi.parseRunning(failed.replace("\"Install labwc.\"", "null"))!!.displayError)
         assertNull(NovaApi.parseRunning("""{"running":false,"app":null}"""))
         assertNull(NovaApi.parseRunning("""{"running":false}"""))
         assertNull(NovaApi.parseRunning(""))
