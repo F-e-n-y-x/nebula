@@ -82,6 +82,8 @@ data class FramegenConfig(
     companion object {
         const val DEFAULT_FLOW_SCALE = 100
         const val MIN_FLOW_SCALE = 25
+        /** What the device check tries, with performance mode, when the chosen settings are too slow. */
+        const val LIGHTER_FLOW_SCALE = 50
         const val DEFAULT_CUSTOM_SCALE = 50
         const val MIN_CUSTOM_SCALE = 20
         const val DEFAULT_SLOW_THRESHOLD_MS = 18

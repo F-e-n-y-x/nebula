@@ -1254,6 +1254,13 @@ ImportedImage createDeviceColorImage(VkDevice device,
     return out;
 }
 
+/// The engine divides the picture size by its flow scale, so 50 % is 2, not 0.5. It halves the result
+/// several times: under 125 pixels its smallest images would have no size left.
+float engineFlowScale(float share, uint32_t width, uint32_t height) {
+    constexpr float kMinFlowSize = 128.0F;
+    return 1.0F / std::max(share, kMinFlowSize / static_cast<float>(std::max(1U, std::min(width, height))));
+}
+
 std::vector<uint8_t> loadTranslatedShader(const std::string& name) {
     // The last of these lines names the shader when a driver crashes while building it.
     LOGI("shader %s", name.c_str());
@@ -1664,7 +1671,7 @@ bool ensureContextBootstrapped(AHardwareBuffer* decoderAhb, int width, int heigh
         lsfg().initialize(
             kFirstAvailableDeviceUuid,
             hdrEnabled,
-            kFlowScale,
+            engineFlowScale(kFlowScale, ctxWidth, ctxHeight),
             kGenerationCount,
             loadTranslatedShader);
         const auto lsfgInitEnd = std::chrono::steady_clock::now();
@@ -3949,7 +3956,7 @@ std::string runLsfgBenchmark(int width, int height, int frames, float flowScale,
         AhbPtr outAhb = allocateOwnedColorAhb(w, h, AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM);
         setenv("DISABLE_LSFG", "1", 1); // NOLINT(concurrency-mt-unsafe)
         LOGI("nebula benchmark: buffers ready, creating the device");
-        api.initialize(kFirstAvailableDeviceUuid, false, flow, kGenerationCount, loadTranslatedShader);
+        api.initialize(kFirstAvailableDeviceUuid, false, engineFlowScale(flow, w, h), kGenerationCount, loadTranslatedShader);
         initialized = true;
         LOGI("nebula benchmark: device ready, creating the context");
         std::vector<AHardwareBuffer*> outs{outAhb.get()};

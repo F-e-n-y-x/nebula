@@ -92,6 +92,24 @@ class SelfTestTest {
         assertEquals(null, BenchmarkResult.parse("ok model=3.1"))
     }
 
+    @Test fun `too slow settings give way to lighter ones that work`() {
+        assertTrue(SelfTestEvaluator.tooSlow(bench(28.3)))
+        assertFalse(SelfTestEvaluator.tooSlow(bench(14.0)))
+        assertFalse(SelfTestEvaluator.tooSlow("error=x"))
+        fun check(first: Double, lighter: Double?) =
+            (machine().apply { start() }.done(SelfTestRaw(phone, adreno830, dllOk, bench(first), lighter?.let(::bench))) as SelfTestState.Done).report
+        val better = check(28.3, 12.0)
+        assertEquals(SelfTestVerdict.PASSED, better.verdict)
+        assertTrue(better.needsLighter)
+        assertTrue(better.summary, "12.0 ms" in better.summary && "lighter settings" in better.summary)
+        assertTrue(better.checks.last().detail, "(28.3 ms)" in better.checks.last().detail && "50%" in better.checks.last().detail)
+        assertTrue("the switch survives saving", SelfTestReport.fromJson(better.toJson())!!.needsLighter)
+        val still = check(60.0, 30.0)
+        assertEquals(SelfTestVerdict.FAILED, still.verdict)
+        assertFalse(still.needsLighter)
+        assertFalse(check(6.0, null).needsLighter)
+    }
+
     // ---- State machine ----
 
     private fun machine() = SelfTestMachine("fp", phone) { 42L }

@@ -66,10 +66,16 @@ data class SelfTestReport(
     /** The probes' raw output lines ("caps", "dll", "benchmark"), for the copyable report. */
     val raw: Map<String, String> = emptyMap(),
 ) {
+    /** The chosen settings were too slow and the lighter ones work: the runner switches to them. */
+    val needsLighter: Boolean
+        get() = RAW_TOO_SLOW in raw && (verdict == SelfTestVerdict.PASSED || verdict == SelfTestVerdict.SLOW)
+
+    private val lighterNote get() = if (needsLighter) " · switched to lighter settings" else ""
+
     val summary: String
         get() = when (verdict) {
-            SelfTestVerdict.PASSED -> "Supported" + (benchmark?.let { " · %.1f ms per generated frame".format(it.p95Ms) } ?: "")
-            SelfTestVerdict.SLOW -> "Supported but slow" + (benchmark?.let { " · %.1f ms per generated frame".format(it.p95Ms) } ?: "")
+            SelfTestVerdict.PASSED -> "Supported" + (benchmark?.let { " · %.1f ms per generated frame".format(it.p95Ms) } ?: "") + lighterNote
+            SelfTestVerdict.SLOW -> "Supported but slow" + (benchmark?.let { " · %.1f ms per generated frame".format(it.p95Ms) } ?: "") + lighterNote
             SelfTestVerdict.UNSUPPORTED -> "Not supported on this device" + (firstFailure?.let { ": ${it.title}" } ?: "")
             SelfTestVerdict.FAILED -> "Check failed" + (firstFailure?.let { ": ${it.detail}" } ?: "")
             SelfTestVerdict.NOT_RUN -> "Not checked yet"
@@ -109,6 +115,9 @@ data class SelfTestReport(
     }.toString()
 
     companion object {
+        /** Raw line of the benchmark that was too slow, when lighter settings were tried after it. */
+        const val RAW_TOO_SLOW = "benchmark_too_slow"
+
         fun fromJson(json: String?): SelfTestReport? = runCatching {
             val o = JSONObject(json ?: return null)
             val checks = o.getJSONArray("checks").let { a ->
@@ -147,6 +156,10 @@ object SelfTestEvaluator {
     /** Above this share LSFG cannot keep up at all: verdict FAILED. */
     const val FAIL_SHARE = 1.25
 
+    /** True when a benchmark ran but can't keep up. */
+    fun tooSlow(benchmark: String?): Boolean =
+        BenchmarkResult.parse(benchmark)?.let { it.p95Ms / FRAME_BUDGET_MS > FAIL_SHARE } ?: false
+
     fun evaluate(
         env: SelfTestEnvironment,
         caps: String?,
@@ -156,12 +169,14 @@ object SelfTestEvaluator {
         nowMs: Long,
         crashedAt: String? = null,
         crash: ProcessDeath? = null,
+        lighterBenchmark: String? = null,
     ): SelfTestReport {
         val checks = mutableListOf<SelfTestCheck>()
         val raw = buildMap {
             caps?.let { put("caps", it) }
             dllProbe?.let { put("dll", it) }
-            benchmark?.let { put("benchmark", it) }
+            (lighterBenchmark ?: benchmark)?.let { put("benchmark", it) }
+            if (lighterBenchmark != null && benchmark != null) put(SelfTestReport.RAW_TOO_SLOW, benchmark)
             crashedAt?.let { put("crashed_at", it) }
             crash?.let { put("crash", it.details) }
         }
@@ -219,18 +234,23 @@ object SelfTestEvaluator {
         })
         if (!dllOk) return SelfTestReport(SelfTestVerdict.FAILED, checks, null, gpu, fingerprint, nowMs, raw)
 
-        val bench = BenchmarkResult.parse(benchmark)
+        val bench = BenchmarkResult.parse(lighterBenchmark ?: benchmark)
         if (bench == null) {
             add("benchmark", "Generate frames", false, when {
                 crashedAt == "benchmark" -> ended("the benchmark")
                 benchmark == null -> "benchmark did not run"
-                else -> benchmark.removePrefix("error=")
+                else -> (lighterBenchmark ?: benchmark).removePrefix("error=")
             })
             return SelfTestReport(SelfTestVerdict.FAILED, checks, null, gpu, fingerprint, nowMs, raw)
         }
         val share = bench.p95Ms / FRAME_BUDGET_MS
         val detail = "%.1f ms median, %.1f ms p95 per generated frame at %dx%d (budget %.1f ms)".format(bench.medianMs, bench.p95Ms, bench.width, bench.height, FRAME_BUDGET_MS)
-        add("benchmark", "Generated frame fits a 60 fps frame", share <= FAIL_SHARE, detail)
+        val full = BenchmarkResult.parse(benchmark).takeIf { lighterBenchmark != null }
+        add("benchmark", "Generated frame fits a 60 fps frame", share <= FAIL_SHARE, when {
+            share > FAIL_SHARE -> "Too slow, also with lighter settings. Try a lower render quality or flow scale, then check again: $detail"
+            full != null -> "Your settings were too slow (%.1f ms), so Performance mode is on and the flow scale is at most ${FramegenConfig.LIGHTER_FLOW_SCALE}%%: ".format(full.p95Ms) + detail
+            else -> detail
+        })
         val verdict = when {
             share > FAIL_SHARE -> SelfTestVerdict.FAILED
             share > SLOW_SHARE -> SelfTestVerdict.SLOW

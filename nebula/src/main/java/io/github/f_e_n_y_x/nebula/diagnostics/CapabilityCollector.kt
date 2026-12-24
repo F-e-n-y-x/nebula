@@ -202,13 +202,16 @@ class CapabilityCollector(private val context: Context, private val container: A
 
     @Suppress("DEPRECATION")
     private fun wifi(caps: NetworkCapabilities): WifiFacts? {
-        val info: WifiInfo = (if (Build.VERSION.SDK_INT >= 29) caps.transportInfo as? WifiInfo else null)
-            ?: runCatching { context.applicationContext.getSystemService(WifiManager::class.java)?.connectionInfo }.getOrNull()
+        // WifiManager reads the link now; the network's own copy can be from when it last changed.
+        val info: WifiInfo = runCatching { context.applicationContext.getSystemService(WifiManager::class.java)?.connectionInfo }.getOrNull()
+            ?.takeIf { it.linkSpeed > 0 }
+            ?: (if (Build.VERSION.SDK_INT >= 29) caps.transportInfo as? WifiInfo else null)
             ?: return null
         return WifiFacts(
             linkMbps = info.linkSpeed.takeIf { it > 0 },
             rxMbps = if (Build.VERSION.SDK_INT >= 29) info.rxLinkSpeedMbps.takeIf { it > 0 } else null,
             txMbps = if (Build.VERSION.SDK_INT >= 29) info.txLinkSpeedMbps.takeIf { it > 0 } else null,
+            maxMbps = if (Build.VERSION.SDK_INT >= 30) maxOf(info.maxSupportedRxLinkSpeedMbps, info.maxSupportedTxLinkSpeedMbps).takeIf { it > 0 } else null,
             frequencyMhz = info.frequency.takeIf { it > 0 },
             rssiDbm = info.rssi.takeIf { it in -126..0 },
             standard = if (Build.VERSION.SDK_INT >= 30) info.wifiStandard.takeIf { it > 0 } else null,

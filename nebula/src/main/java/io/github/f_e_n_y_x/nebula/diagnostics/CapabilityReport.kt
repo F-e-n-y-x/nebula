@@ -62,6 +62,8 @@ data class WifiFacts(
     val linkMbps: Int?,
     val rxMbps: Int? = null,
     val txMbps: Int? = null,
+    /** The fastest this device and access point can agree on (Android 11+). */
+    val maxMbps: Int? = null,
     val frequencyMhz: Int?,
     val rssiDbm: Int? = null,
     /** ScanResult.WIFI_STANDARD_* (Android 11+). */
@@ -189,7 +191,9 @@ object ReportBuilder {
         if (w != null) {
             val band = band(w.frequencyMhz)
             val speed = w.linkMbps?.let { " · $it Mbps" } ?: ""
-            return Highlight("Wi-Fi ${band ?: ""}$speed".replace("  ", " ").trim(), if (band == BAND_24) Level.WARN else Level.OK)
+            // The generation comes first: "Wi-Fi 5 GHz" alone reads like Wi-Fi 5.
+            val name = w.standard?.let(::wifiStandard)?.substringBefore(" (")?.takeIf { it.startsWith("Wi-Fi") } ?: "Wi-Fi"
+            return Highlight(listOfNotNull(name, band).joinToString(" · ") + speed, if (band == BAND_24) Level.WARN else Level.OK)
         }
         return Highlight(t + if (n.vpn) " · VPN" else "", Level.OK)
     }
@@ -290,7 +294,7 @@ object ReportBuilder {
         if (n.vpn) rows += ReportRow("VPN", "yes")
         rows += ReportRow("Metered", if (n.metered) "yes" else "no")
         n.wifi?.let { w ->
-            w.linkMbps?.let { rows += ReportRow("Link speed", "$it Mbps") }
+            w.linkMbps?.let { rows += ReportRow("Link speed", "$it Mbps" + (w.maxMbps?.let { max -> " · up to $max" } ?: "")) }
             if (w.rxMbps != null || w.txMbps != null) rows += ReportRow("  Receive / send", "${w.rxMbps ?: "—"} / ${w.txMbps ?: "—"} Mbps")
             w.frequencyMhz?.let { f -> rows += ReportRow("Band", listOfNotNull(band(f), "$f MHz").joinToString(" · ")) }
             w.standard?.let { s -> wifiStandard(s)?.let { rows += ReportRow("Standard", it) } }
@@ -299,7 +303,8 @@ object ReportBuilder {
             if (w.rssiDbm != null && w.rssiDbm < -70) notes += ReportRow("", "Weak Wi-Fi signal: expect packet loss at high bitrates.", Level.WARN)
             if (w.linkMbps != null && w.linkMbps in 1..150) notes += ReportRow("", "The Wi-Fi link is slow (${w.linkMbps} Mbps); keep the bitrate well under it.", Level.WARN)
         }
-        if (n.downKbps != null && n.downKbps > 0) rows += ReportRow("Estimated bandwidth", "${n.downKbps / 1000} Mbps down · ${(n.upKbps ?: 0) / 1000} Mbps up")
+        // On Wi-Fi this is Android's guess from past traffic, far under the real link speed.
+        if (n.wifi == null && n.downKbps != null && n.downKbps > 0) rows += ReportRow("Estimated bandwidth", "${n.downKbps / 1000} Mbps down · ${(n.upKbps ?: 0) / 1000} Mbps up")
         if (n.addresses.isNotEmpty()) rows += ReportRow("Addresses", n.addresses.joinToString(", "))
         return ReportSection("network", "Network", rows, notes)
     }

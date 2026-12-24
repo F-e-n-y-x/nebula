@@ -22,7 +22,7 @@ import com.limelight.framegen.FramegenInterceptor
  * Protocol (Messenger): the client sends [MSG_RUN] with [KEY_DLL_PATH], [KEY_WIDTH], [KEY_HEIGHT],
  * [KEY_FLOW_SCALE] and [KEY_PERFORMANCE]. The service replies [MSG_STAGE] with [KEY_STAGE], its
  * [KEY_PID] and the raw outputs so far before each step, and [MSG_DONE] with all raw outputs
- * ([KEY_CAPS], [KEY_DLL_PROBE], [KEY_BENCHMARK]).
+ * ([KEY_CAPS], [KEY_DLL_PROBE], [KEY_BENCHMARK], [KEY_LIGHTER_BENCHMARK]).
  */
 class FramegenSelfTestService : Service() {
     private lateinit var worker: HandlerThread
@@ -66,16 +66,17 @@ class FramegenSelfTestService : Service() {
                 if (probe.startsWith("lossless-dll-ok")) {
                     stage(STAGE_BENCHMARK)
                     FramegenInterceptor.configureLosslessDllPath(dll)
-                    out.putString(
-                        KEY_BENCHMARK,
-                        FramegenInterceptor.runBenchmark(
-                            args.getInt(KEY_WIDTH, 640),
-                            args.getInt(KEY_HEIGHT, 360),
-                            BENCHMARK_FRAMES,
-                            args.getFloat(KEY_FLOW_SCALE, 1f),
-                            args.getBoolean(KEY_PERFORMANCE, false),
-                        ),
+                    fun benchmark(flowScale: Float, performance: Boolean): String = FramegenInterceptor.runBenchmark(
+                        args.getInt(KEY_WIDTH, 640), args.getInt(KEY_HEIGHT, 360), BENCHMARK_FRAMES, flowScale, performance,
                     )
+                    val flowScale = args.getFloat(KEY_FLOW_SCALE, 1f)
+                    val performance = args.getBoolean(KEY_PERFORMANCE, false)
+                    val first = benchmark(flowScale, performance)
+                    out.putString(KEY_BENCHMARK, first)
+                    val lighter = minOf(flowScale, FramegenConfig.LIGHTER_FLOW_SCALE / 100f)
+                    if (SelfTestEvaluator.tooSlow(first) && !(performance && lighter == flowScale)) {
+                        out.putString(KEY_LIGHTER_BENCHMARK, benchmark(lighter, true))
+                    }
                 }
             }
         }
@@ -106,6 +107,8 @@ class FramegenSelfTestService : Service() {
         const val KEY_CAPS = "caps"
         const val KEY_DLL_PROBE = "dllProbe"
         const val KEY_BENCHMARK = "benchmark"
+        /** The benchmark again with lighter settings, when the first was too slow. */
+        const val KEY_LIGHTER_BENCHMARK = "lighter_benchmark"
         const val STAGE_ENVIRONMENT = "environment"
         const val STAGE_CAPS = "caps"
         const val STAGE_DLL = "dll"
