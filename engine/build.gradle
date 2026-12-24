@@ -1,5 +1,3 @@
-import javax.inject.Inject
-
 // :engine — Nebula's streaming engine: GameStream/Nova protocol (nvstream + moonlight-common-c JNI),
 // pairing and host discovery, video/audio renderers, and the io.github.fenyx.nebula.engine facade.
 // No UI: apps build their own screens on top of NebulaEngine / StreamSession.
@@ -100,55 +98,8 @@ dependencies {
 }
 
 // ---- Fixes for the network core (moonlight-common-c) ------------------------------------------
-// The submodule stays at a public commit; src/main/jni/moonlight-core/patches holds the upstream
-// fixes that commit lacks. A copy in the submodule says which set is applied, so it can be undone.
-abstract class PatchCommonCTask extends DefaultTask {
-    private static final String APPLIED = ".nebula-patches"
-
-    @InputDirectory
-    @PathSensitive(PathSensitivity.NAME_ONLY)
-    abstract DirectoryProperty getPatches()
-
-    @Internal
-    abstract DirectoryProperty getSource()
-
-    @Inject
-    abstract ExecOperations getExecOps()
-
-    /** Plain diffs: also works in a source download, where the submodule has no repository. */
-    private void applyPatches(String... options) {
-        execOps.exec {
-            workingDir = source.get().asFile
-            commandLine(["git", "--git-dir=.no-repository", "apply", "--whitespace=nowarn"] + options.toList() + [APPLIED])
-        }
-    }
-
-    @TaskAction
-    void patch() {
-        def files = patches.get().asFile.listFiles().findAll { it.name.endsWith(".patch") }.sort { it.name }
-        def wanted = files.collect { it.getText("UTF-8") }.join("")
-        def applied = source.file(APPLIED).get().asFile
-        if (applied.exists()) {
-            if (applied.getText("UTF-8") == wanted) return
-            applyPatches("-R")
-            applied.delete()
-        }
-        applied.setText(wanted, "UTF-8")
-        try {
-            applyPatches()
-        } catch (Exception e) {
-            applied.delete()
-            throw new GradleException("The fixes in ${patches.get().asFile} don't fit this moonlight-common-c. " +
-                    "Restore it with: git submodule update --init --force", e)
-        }
-    }
-}
-
-def patchCommonC = tasks.register("patchCommonC", PatchCommonCTask) {
-    patches = layout.projectDirectory.dir("src/main/jni/moonlight-core/patches")
-    source = layout.projectDirectory.dir("src/main/jni/moonlight-core/moonlight-common-c")
-    outputs.upToDateWhen { false }
-}
+apply from: rootProject.file("gradle/patches.gradle")
+def patchCommonC = patchSubmodule("patchCommonC", "src/main/jni/moonlight-core/patches", "src/main/jni/moonlight-core/moonlight-common-c")
 tasks.configureEach { t ->
     if (t.name.startsWith("configureNdkBuild") || t.name.startsWith("buildNdkBuild")) t.dependsOn(patchCommonC)
 }

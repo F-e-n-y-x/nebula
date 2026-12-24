@@ -1,0 +1,53 @@
+import javax.inject.Inject
+
+// Fixes for a submodule. It stays at a public commit; a patches folder next to it holds the fixes that commit
+// lacks. A copy in the submodule says which set is applied, so it can be undone.
+abstract class PatchSubmoduleTask extends DefaultTask {
+    private static final String APPLIED = ".nebula-patches"
+
+    @InputDirectory
+    @PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract DirectoryProperty getPatches()
+
+    @Internal
+    abstract DirectoryProperty getSource()
+
+    @Inject
+    abstract ExecOperations getExecOps()
+
+    /** Plain diffs: also works in a source download, where the submodule has no repository. */
+    private void applyPatches(String... options) {
+        execOps.exec {
+            workingDir = source.get().asFile
+            commandLine(["git", "--git-dir=.no-repository", "apply", "--whitespace=nowarn"] + options.toList() + [APPLIED])
+        }
+    }
+
+    @TaskAction
+    void patch() {
+        def files = patches.get().asFile.listFiles().findAll { it.name.endsWith(".patch") }.sort { it.name }
+        def wanted = files.collect { it.getText("UTF-8") }.join("")
+        def applied = source.file(APPLIED).get().asFile
+        if (applied.exists()) {
+            if (applied.getText("UTF-8") == wanted) return
+            applyPatches("-R")
+            applied.delete()
+        }
+        applied.setText(wanted, "UTF-8")
+        try {
+            applyPatches()
+        } catch (Exception e) {
+            applied.delete()
+            throw new GradleException("The fixes in ${patches.get().asFile} don't fit ${source.get().asFile.name}. " +
+                    "Restore it with: git submodule update --init --force", e)
+        }
+    }
+}
+
+ext.patchSubmodule = { String name, String patchesDir, String sourceDir ->
+    tasks.register(name, PatchSubmoduleTask) {
+        patches = layout.projectDirectory.dir(patchesDir)
+        source = layout.projectDirectory.dir(sourceDir)
+        outputs.upToDateWhen { false }
+    }
+}

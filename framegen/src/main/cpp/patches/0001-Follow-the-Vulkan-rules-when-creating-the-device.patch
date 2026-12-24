@@ -1,0 +1,142 @@
+From: Fenyx <ayushsoni2911@gmail.com>
+Subject: [PATCH] Follow the Vulkan rules when creating the device
+
+Found with the Khronos validation layer:
+- VK_ANDROID_external_memory_android_hardware_buffer needs
+  VK_EXT_queue_family_foreign enabled too.
+- nullDescriptor is optional in VK_EXT_robustness2: ask for the feature
+  instead of trusting the extension (same as upstream pull request 4).
+- The image that stands in for null descriptors was read before it had a
+  layout or content: clear it and put it in GENERAL.
+---
+--- a/framegen/src/core/device.cpp
++++ b/framegen/src/core/device.cpp
+@@ -28,6 +28,7 @@
+     "VK_KHR_get_memory_requirements2",         // dependency
+     "VK_KHR_bind_memory2",                     // dependency
+     "VK_KHR_maintenance1",                     // dependency
++    "VK_EXT_queue_family_foreign",             // required by the AHB ext
+ #endif
+ };
+ 
+@@ -40,6 +41,67 @@
+     return false;
+ }
+ 
++/// Shaders read the fallback image where a null descriptor would read zero:
++/// clear it and put it in the layout the descriptors name.
++void clearFallbackImage(VkDevice device, VkQueue queue, uint32_t family, VkImage image) {
++    const VkCommandPoolCreateInfo poolInfo{
++        .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
++        .queueFamilyIndex = family,
++    };
++    VkCommandPool pool{};
++    auto res = vkCreateCommandPool(device, &poolInfo, nullptr, &pool);
++    if (res != VK_SUCCESS)
++        throw LSFG::vulkan_error(res, "Failed to create the fallback image's command pool");
++    const VkCommandBufferAllocateInfo allocInfo{
++        .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
++        .commandPool = pool,
++        .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
++        .commandBufferCount = 1,
++    };
++    VkCommandBuffer buf{};
++    res = vkAllocateCommandBuffers(device, &allocInfo, &buf);
++    if (res == VK_SUCCESS) {
++        const VkCommandBufferBeginInfo beginInfo{
++            .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
++            .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
++        };
++        const VkImageSubresourceRange range{
++            .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .levelCount = 1, .layerCount = 1,
++        };
++        VkImageMemoryBarrier barrier{
++            .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
++            .dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
++            .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED,
++            .newLayout = VK_IMAGE_LAYOUT_GENERAL,
++            .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
++            .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
++            .image = image,
++            .subresourceRange = range,
++        };
++        const VkClearColorValue zero{};
++        vkBeginCommandBuffer(buf, &beginInfo);
++        vkCmdPipelineBarrier(buf, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
++            0, 0, nullptr, 0, nullptr, 1, &barrier);
++        vkCmdClearColorImage(buf, image, VK_IMAGE_LAYOUT_GENERAL, &zero, 1, &range);
++        barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
++        barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
++        barrier.oldLayout = VK_IMAGE_LAYOUT_GENERAL;
++        vkCmdPipelineBarrier(buf, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
++            0, 0, nullptr, 0, nullptr, 1, &barrier);
++        res = vkEndCommandBuffer(buf);
++        const VkSubmitInfo submitInfo{
++            .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
++            .commandBufferCount = 1,
++            .pCommandBuffers = &buf,
++        };
++        if (res == VK_SUCCESS) res = vkQueueSubmit(queue, 1, &submitInfo, VK_NULL_HANDLE);
++        if (res == VK_SUCCESS) res = vkQueueWaitIdle(queue);
++    }
++    vkDestroyCommandPool(device, pool, nullptr);
++    if (res != VK_SUCCESS)
++        throw LSFG::vulkan_error(res, "Failed to clear the fallback image");
++}
++
+ } // namespace
+ 
+ const Image& Device::getFallbackDescriptorImage() const {
+@@ -110,9 +172,20 @@
+         enabledExtensions.push_back(extension);
+     }
+ 
+-    const bool hasRobustness2 =
+-        hasExtension(availableExtensions, VK_EXT_ROBUSTNESS_2_EXTENSION_NAME);
+-    if (hasRobustness2) {
++    // The extension alone doesn't promise nullDescriptor: ask for the feature.
++    bool hasNullDescriptor = false;
++    if (hasExtension(availableExtensions, VK_EXT_ROBUSTNESS_2_EXTENSION_NAME)) {
++        VkPhysicalDeviceRobustness2FeaturesEXT robustness2Probe{
++            .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ROBUSTNESS_2_FEATURES_EXT,
++        };
++        VkPhysicalDeviceFeatures2 probe{
++            .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
++            .pNext = &robustness2Probe,
++        };
++        vkGetPhysicalDeviceFeatures2(*physicalDevice, &probe);
++        hasNullDescriptor = robustness2Probe.nullDescriptor == VK_TRUE;
++    }
++    if (hasNullDescriptor) {
+         enabledExtensions.push_back(VK_EXT_ROBUSTNESS_2_EXTENSION_NAME);
+     }
+ 
+@@ -141,7 +214,7 @@
+     };
+     VkPhysicalDeviceVulkan13Features features13{
+         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
+-        .pNext = hasRobustness2 ? &robustness2 : nullptr,
++        .pNext = hasNullDescriptor ? &robustness2 : nullptr,
+         .synchronization2 = VK_TRUE
+     };
+     // shaderFloat16 is exposed in core Vulkan 1.2 — same struct we already
+@@ -184,7 +257,7 @@
+     this->computeQueue = queueHandle;
+     this->computeFamilyIdx = *computeFamilyIdx;
+     this->physicalDevice = *physicalDevice;
+-    this->nullDescriptorSupported = hasRobustness2;
++    this->nullDescriptorSupported = hasNullDescriptor;
+     this->device = std::shared_ptr<VkDevice>(
+         new VkDevice(deviceHandle),
+         [](VkDevice* device) {
+@@ -194,6 +267,9 @@
+     if (!this->nullDescriptorSupported) {
+         this->fallbackDescriptorImage = std::make_shared<Core::Image>(*this,
+             VkExtent2D{1, 1}, VK_FORMAT_R8G8B8A8_UNORM,
+-            VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT);
++            VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT
++                | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
++        clearFallbackImage(deviceHandle, queueHandle, *computeFamilyIdx,
++            this->fallbackDescriptorImage->handle());
+     }
+ }

@@ -70,3 +70,10 @@ android {
 dependencies {
     // 占位：阶段 1 暂无 Java/Kotlin 依赖。后续接 MediaCodec 时再加。
 }
+
+// ---- Fixes for the frame generation engine (lsfg-vk-android) -----------------------------------
+apply from: rootProject.file("gradle/patches.gradle")
+def patchLsfg = patchSubmodule("patchLsfg", "src/main/cpp/patches", "src/main/cpp/lsfg-vk-android")
+tasks.configureEach { t ->
+    if (t.name.startsWith("configureCMake") || t.name.startsWith("buildCMake")) t.dependsOn(patchLsfg)
+}
