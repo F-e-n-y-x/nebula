@@ -77,10 +77,11 @@ fun deviceMaxFps(context: Context): Int {
     return best.toInt().takeIf { it > 0 } ?: 60
 }
 
-fun modeLabel(context: Context, mode: DisplayMode, s: StreamSettings): String = when (mode) {
+/** What Play will do. [short] fits next to other buttons on a phone held upright. */
+fun modeLabel(context: Context, mode: DisplayMode, s: StreamSettings, short: Boolean = false): String = when (mode) {
     DisplayMode.VIRTUAL -> {
         val (w, h) = if (s.resolution.width > 0) s.resolution.width to s.resolution.height else streamResolution(context)
-        "Virtual display · ${w}×$h · ${s.fps} Hz"
+        "${if (short) "Virtual" else "Virtual display"} · ${w}×$h · ${s.fps} Hz"
     }
     DisplayMode.MIRROR -> "Desktop · as it is on the PC"
 }

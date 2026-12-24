@@ -87,6 +87,7 @@ import androidx.compose.material.icons.rounded.StarBorder
 import io.github.f_e_n_y_x.nebula.ui.screens.HeroFocus
 import io.github.f_e_n_y_x.nebula.ui.screens.continueSubtitle
 import io.github.f_e_n_y_x.nebula.ui.screens.gameKeys
+import io.github.f_e_n_y_x.nebula.ui.screens.hostChipText
 import io.github.f_e_n_y_x.nebula.ui.screens.metaLine
 import io.github.f_e_n_y_x.nebula.ui.screens.modeLabel
 import io.github.f_e_n_y_x.nebula.ui.screens.playtime
@@ -203,7 +204,7 @@ private fun TvHeader(host: Host?, onHosts: () -> Unit, onSettings: () -> Unit) {
             ) {
                 StatusDot(host.status)
                 Spacer(Modifier.width(8.dp))
-                Text("${host.name} · ${host.status.label()}", style = TvType.label.copy(fontSize = 13.sp), color = NebulaColors.text)
+                Text(hostChipText(host), style = TvType.label.copy(fontSize = 13.sp), color = NebulaColors.text)
             }
         }
         Spacer(Modifier.weight(1f))
