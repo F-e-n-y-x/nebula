@@ -24,7 +24,7 @@ class ReportBuilderTest {
     private fun input(
         decoders: List<DecoderFacts> = listOf(sw, hw, avc),
         vulkan: VulkanFacts = VulkanFacts(ReportBuilder.vulkanVersion(1, 3, 128), 1, 0),
-        network: NetworkFacts = NetworkFacts("Wi-Fi", wifi = WifiFacts(linkMbps = 1201, frequencyMhz = 5180, rssiDbm = -48, standard = 6)),
+        network: NetworkFacts = NetworkFacts("Wi-Fi", wifi = WifiFacts(linkMbps = 1201, maxMbps = 2402, frequencyMhz = 5180, rssiDbm = -48, standard = 6)),
         hosts: List<HostFacts> = listOf(HostFacts("atom", "192.168.1.20:47989 (local)", "Online", paired = true, isNova = true, novaVersion = "0.3.0", features = listOf("details", "apps", "art"))),
         tombstones: Map<String, String> = emptyMap(),
     ) = ReportInput(
@@ -95,8 +95,12 @@ class ReportBuilderTest {
         assertEquals("5 GHz", ReportBuilder.band(5745))
         assertEquals("6 GHz", ReportBuilder.band(5955))
         val good = ReportBuilder.build(input())
-        assertTrue(good.highlights.any { it.text == "Wi-Fi 5 GHz · 1201 Mbps" && it.level == Level.OK })
+        assertTrue(good.highlights.any { it.text == "Wi-Fi 6 · 5 GHz · 1201 Mbps" && it.level == Level.OK })
         assertEquals("Wi-Fi 6 (802.11ax)", good.section("network").value("Standard"))
+        assertEquals("1201 Mbps · up to 2402", good.section("network").value("Link speed"))
+        val unknown = ReportBuilder.build(input(network = NetworkFacts("Wi-Fi", downKbps = 56_000, wifi = WifiFacts(linkMbps = 866, frequencyMhz = 5180))))
+        assertTrue(unknown.highlights.any { it.text == "Wi-Fi · 5 GHz · 866 Mbps" })
+        assertFalse("Android's guess isn't the link speed", unknown.section("network").rows.any { it.label == "Estimated bandwidth" })
         val slow = ReportBuilder.build(input(network = NetworkFacts("Wi-Fi", wifi = WifiFacts(linkMbps = 72, frequencyMhz = 2412, rssiDbm = -78))))
         val notes = slow.section("network").notes.map { it.value }
         assertTrue(notes.any { "2.4 GHz" in it })
