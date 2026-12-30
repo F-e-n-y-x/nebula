@@ -368,9 +368,16 @@ class AndroidAudioRenderer(
     private fun framesToCatchUp(currentTrack: AudioTrack): Int {
         val catchUp = catchUp ?: return 0
         if (savedSampleRate <= 0) return 0
-        val queuedFrames = max(trackFramesWritten - currentTrack.playbackHeadPosition, 0)
+        val played: Int
+        val underruns: Int
+        try {
+            played = currentTrack.playbackHeadPosition
+            underruns = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) currentTrack.underrunCount else 0
+        } catch (e: IllegalStateException) {
+            return 0  // the app went to the background just now, which releases the track
+        }
+        val queuedFrames = max(trackFramesWritten - played, 0)
         val dropout = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            val underruns = currentTrack.underrunCount
             (underruns != lastUnderruns).also { lastUnderruns = underruns }
         } else {
             queuedFrames == 0
