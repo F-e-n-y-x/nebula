@@ -314,6 +314,7 @@ private fun debugStart(spec: String?): Route? {
             io.github.f_e_n_y_x.nebula.data.demo.DemoHost.failNextStream =
                 "This session was started by another device. End it on that device or the PC. (Error code: 470)"
         }
+        "streamdrop" -> Route.Stream(host, arg ?: "gta5", DisplayMode.VIRTUAL).also { io.github.f_e_n_y_x.nebula.data.demo.DemoHost.dropNextStream = true }
         "settings" -> Route.Settings(arg)
         "controls" -> if (arg == null) Route.ControlsEditor() else Route.ControlsEditor(host, arg)
         else -> null

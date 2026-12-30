@@ -216,7 +216,9 @@ fun StreamScreen(container: AppContainer, nav: Navigator, hostId: String, gameId
     }
     val end = { quit: Boolean -> latencyToast(); vm.end(quit); nav.back() }
     // Back never leaves a running stream: it toggles the menu. Leaving is Disconnect / Quit.
-    BackHandler { if (ended) nav.back() else menu = !menu }
+    val reconnecting = state is StreamState.Reconnecting
+    LaunchedEffect(reconnecting) { if (reconnecting) menu = false }
+    BackHandler { if (ended) nav.back() else if (reconnecting) end(false) else menu = !menu }
 
     // Full screen while streaming.
     DisposableEffect(Unit) {
@@ -722,6 +724,19 @@ fun StreamScreen(container: AppContainer, nav: Navigator, hostId: String, gameId
                 }
                 Spacer(Modifier.height(s.dp(18)))
                 NebulaButton("Cancel", onClick = { end(false) }, style = ButtonStyle.Secondary, modifier = Modifier.focusRequester(backFocus))
+                LaunchedEffect(Unit) { runCatching { backFocus.requestFocus() } }
+            }
+            is StreamState.Reconnecting -> Column(
+                Modifier.align(Alignment.Center).background(Color(0xE60A0A0B), RoundedCornerShape(s.dp(16))).padding(s.dp(28)),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                CircularProgressIndicator(color = NebulaColors.accentText)
+                Spacer(Modifier.height(s.dp(16)))
+                Text("Connection lost. Reconnecting…", style = t.bodyStrong, color = NebulaColors.text)
+                Spacer(Modifier.height(s.dp(6)))
+                Text("${game?.name ?: "The game"} keeps running on your PC.", style = t.body, color = NebulaColors.textSecondary, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(s.dp(18)))
+                NebulaButton("Leave", onClick = { end(false) }, style = ButtonStyle.Secondary, modifier = Modifier.focusRequester(backFocus))
                 LaunchedEffect(Unit) { runCatching { backFocus.requestFocus() } }
             }
             is StreamState.Failed, is StreamState.Ended -> Column(

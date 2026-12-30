@@ -54,6 +54,13 @@ class RecordingStreamRepository(
                         end = st.reason; timeline.ended(st.reason)
                         reports()?.event("stream ended: ${st.reason ?: "quit"}")
                     }
+                    is StreamState.Reconnecting -> {
+                        if (connected) {
+                            timeline.begin("Reconnect ${game.name}")
+                            reports()?.event("connection lost; reconnecting")
+                        }
+                        connected = false
+                    }
                     StreamState.Starting -> Unit
                 }
             }
