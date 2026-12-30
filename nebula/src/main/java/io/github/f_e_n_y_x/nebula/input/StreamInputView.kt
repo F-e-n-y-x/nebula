@@ -14,6 +14,7 @@ import android.view.inputmethod.InputMethodManager
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import io.github.fenyx.nebula.engine.MouseButton
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** Is this event from a real mouse (or a laptop touchpad driving a pointer) rather than a finger? */
@@ -37,6 +38,8 @@ class MouseInput(
     private var lastY = Float.NaN
     private var accX = 0f
     private var accY = 0f
+    /** How far the finger on a captured touchpad has moved since it touched. */
+    private var padMoved = 0f
 
     fun onEvent(e: MotionEvent, captured: Boolean): Boolean {
         val o = out()
@@ -52,8 +55,11 @@ class MouseInput(
             else -> {
                 motion(o, e, captured)
                 // Some pointers (tablet touchpads, adb) report a press with no button state: treat it as left.
+                // A captured touchpad reports every touching finger that way, so there only a short tap is a click.
+                val pad = captured && e.isFromSource(InputDevice.SOURCE_TOUCHPAD)
                 val state = when {
                     e.buttonState != 0 -> e.buttonState
+                    pad -> { tap(o, e); 0 }
                     e.actionMasked == MotionEvent.ACTION_DOWN || (e.actionMasked == MotionEvent.ACTION_MOVE && pressedBare) -> MotionEvent.BUTTON_PRIMARY
                     else -> 0
                 }
@@ -62,6 +68,18 @@ class MouseInput(
             }
         }
         return true
+    }
+
+    /** Clicks when a finger touched the captured touchpad briefly without moving it. */
+    private fun tap(o: RemoteInput, e: MotionEvent) {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> padMoved = 0f
+            MotionEvent.ACTION_POINTER_DOWN -> padMoved = Float.MAX_VALUE
+            MotionEvent.ACTION_UP -> if (padMoved < TAP_SLOP && e.eventTime - e.downTime < TAP_MS) {
+                o.button(MouseButton.LEFT, true)
+                o.button(MouseButton.LEFT, false)
+            }
+        }
     }
 
     /** Releases any held buttons, e.g. when the menu opens mid-drag. */
@@ -74,12 +92,16 @@ class MouseInput(
 
     private fun motion(o: RemoteInput, e: MotionEvent, captured: Boolean) {
         if (captured) {
-            // Captured events carry relative motion in x/y, with batched history.
-            var dx = accX
-            var dy = accY
-            for (i in 0 until e.historySize) { dx += e.getHistoricalX(i); dy += e.getHistoricalY(i) }
-            dx += e.x; dy += e.y
-            send(o, dx, dy)
+            // A captured mouse carries relative motion in x/y. A captured touchpad reports where the
+            // finger is there, and its motion on separate axes. Both batch their history.
+            val pad = e.isFromSource(InputDevice.SOURCE_TOUCHPAD)
+            val ax = if (pad) MotionEvent.AXIS_RELATIVE_X else MotionEvent.AXIS_X
+            val ay = if (pad) MotionEvent.AXIS_RELATIVE_Y else MotionEvent.AXIS_Y
+            var dx = e.getAxisValue(ax)
+            var dy = e.getAxisValue(ay)
+            for (i in 0 until e.historySize) { dx += e.getHistoricalAxisValue(ax, i); dy += e.getHistoricalAxisValue(ay, i) }
+            if (pad) padMoved += abs(dx) + abs(dy)
+            send(o, dx + accX, dy + accY)
             return
         }
         if (absolute()) {
@@ -118,6 +140,8 @@ class MouseInput(
     }
 
     private companion object {
+        const val TAP_MS = 200
+        const val TAP_SLOP = 12f
         const val WHEEL = 120f
         val BUTTONS = listOf(
             MotionEvent.BUTTON_PRIMARY to MouseButton.LEFT,

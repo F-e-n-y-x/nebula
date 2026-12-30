@@ -7,9 +7,12 @@ import io.github.fenyx.nebula.engine.AddressCheck
 import io.github.fenyx.nebula.engine.HostRefusedException
 import io.github.fenyx.nebula.engine.OtherHostException
 import com.limelight.nvstream.http.LimelightCryptoProvider
+import com.limelight.nvstream.http.MAX_PICTURE_BYTES
 import com.limelight.nvstream.http.NvApp
 import com.limelight.nvstream.http.NvHTTP
 import com.limelight.nvstream.http.PairingManager
+import com.limelight.nvstream.http.bytes
+import com.limelight.nvstream.http.text
 import com.limelight.nvstream.wol.WakeOnLanSender
 import io.github.fenyx.nebula.engine.PairingIdentity
 import java.io.FileNotFoundException
@@ -114,7 +117,7 @@ class NvHttpHostBackend(
     override fun appList(details: ComputerDetails): List<NvApp> = http(details).getAppList()
 
     override fun novaJson(details: ComputerDetails, path: String): String? = try {
-        http(details).novaGet(path).use { it.string() }
+        http(details).novaGet(path).use { it.text() }
     } catch (e: FileNotFoundException) {
         null
     }
@@ -128,13 +131,13 @@ class NvHttpHostBackend(
     }
 
     override fun novaBytes(details: ComputerDetails, path: String): ByteArray? = try {
-        http(details).novaGet(path).use { it.bytes() }
+        http(details).novaGet(path).use { it.bytes(MAX_PICTURE_BYTES) }
     } catch (e: FileNotFoundException) {
         null
     }
 
     override fun boxArt(details: ComputerDetails, app: NvApp): ByteArray? = try {
-        http(details).getBoxArt(app).use { it.readBytes() }
+        http(details).getBoxArt(app).use { it.bytes(MAX_PICTURE_BYTES) }
     } catch (e: Exception) {
         LimeLog.info("Box art unavailable for ${app.appName}: ${e.message}")
         null

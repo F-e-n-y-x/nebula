@@ -118,4 +118,14 @@ class CrashReportsTest {
         runCurrent()
         assertEquals(listOf("pc"), sent)
     }
+
+    @Test
+    fun `a report names the version that crashed`() {
+        assertEquals("0.5.1", CrashReports.crashedVersion("0.5.1".toByteArray(), 100, 200, "0.5.2"))
+        // A process that noted nothing (the self-test, or versions before this one).
+        assertEquals("before 0.5.2", CrashReports.crashedVersion(null, 100, 200, "0.5.2"))
+        assertEquals("0.5.2", CrashReports.crashedVersion(null, 300, 200, "0.5.2"))
+        val r = JSONObject(reports().record("native_crash", "x", appVersion = "0.4.3")!!.readText())
+        assertEquals("0.4.3", r.getString("app_version"))
+    }
 }

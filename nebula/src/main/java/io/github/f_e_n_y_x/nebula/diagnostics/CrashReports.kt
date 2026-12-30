@@ -69,12 +69,13 @@ class CrashReports(
 
     /**
      * Writes a report ([kind]: crash, native_crash, anr, killed, stream_error) and wakes the
-     * uploader. Never throws: a failing report must not hide the crash it describes.
+     * uploader. [appVersion] is the version that crashed, when an update came in between. Never throws: a failing report must not hide the crash it describes.
      */
-    fun record(kind: String, message: String, stacktrace: String? = null, pid: Int? = null, atMs: Long = wallMs()): File? = runCatching {
+    fun record(kind: String, message: String, stacktrace: String? = null, pid: Int? = null, atMs: Long = wallMs(), appVersion: String? = null): File? = runCatching {
         val json = JSONObject()
         json.put("schema", 1).put("kind", kind).put("time", time(atMs))
         facts.forEach { (k, v) -> json.put(k, v) }
+        if (appVersion != null && appVersion != facts["app_version"]) json.put("app_version", appVersion).remove("version_code")
         json.put("stream", stream)
         json.put("settings", JSONObject(runCatching(settings).getOrDefault(emptyMap<String, String>())))
         json.put("message", message.take(MESSAGE_MAX))
@@ -180,6 +181,10 @@ class CrashReports(
                 override fun close() {}
             })
 
+            // Android hands this back with the exit reason, so a crash is filed under the version that crashed.
+            if (Build.VERSION.SDK_INT >= 30) runCatching {
+                app.getSystemService(ActivityManager::class.java).setProcessStateSummary(BuildConfig.VERSION_NAME.toByteArray())
+            }
             if (Build.VERSION.SDK_INT >= 30) scope.launch(Dispatchers.IO) { runCatching { reportExits(app, reports) } }
             return reports
         }
@@ -191,6 +196,7 @@ class CrashReports(
             val seen = prefs.getLong("exit_seen_ms", 0)
             val exits = context.getSystemService(ActivityManager::class.java)
                 .getHistoricalProcessExitReasons(null, 0, 16).filter { it.timestamp > seen }
+            val updated = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime }.getOrDefault(0L)
             exits.mapNotNull { x -> exitKind(x)?.let { x to it } }.take(5).forEach { (x, kind) ->
                 // ANR traces are text; native crash traces are protobuf (Android 12 and newer).
                 val trace = when (x.reason) {
@@ -201,7 +207,7 @@ class CrashReports(
                 reports.record(
                     kind,
                     "${x.description ?: kind} (process ${x.processName}, status ${x.status}, importance ${x.importance})",
-                    trace, x.pid, x.timestamp,
+                    trace, x.pid, x.timestamp, crashedVersion(x.processStateSummary, x.timestamp, updated, BuildConfig.VERSION_NAME),
                 )
             }
             exits.maxOfOrNull { it.timestamp }?.let { prefs.edit().putLong("exit_seen_ms", it).apply() }
@@ -217,6 +223,10 @@ class CrashReports(
                 if (x.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND_SERVICE) "killed" else null
             else -> null // REASON_CRASH is filed by the uncaught handler; the rest are normal exits.
         }
+
+        /** The version a process ran: what it noted itself, else judged by when Nebula was last updated. */
+        internal fun crashedVersion(noted: ByteArray?, atMs: Long, updatedMs: Long, current: String): String =
+            noted?.decodeToString()?.takeIf { it.isNotEmpty() } ?: if (atMs < updatedMs) "before $current" else current
 
         /** The app's own log (apps only see their own lines), optionally for an earlier process. */
         fun logcat(pid: Int?): String = runCatching {
