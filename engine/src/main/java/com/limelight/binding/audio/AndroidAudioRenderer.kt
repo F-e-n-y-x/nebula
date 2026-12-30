@@ -14,6 +14,7 @@ import android.os.Build
 import com.limelight.LimeLog
 import com.limelight.nvstream.av.audio.AudioRenderer
 import com.limelight.nvstream.jni.MoonBridge
+import kotlin.math.max
 
 class AndroidAudioRenderer(
     private val context: Context,
@@ -47,6 +48,12 @@ class AndroidAudioRenderer(
     private var savedChannelCount = 0
     private var decodedStreamFramePosition = 0L
     private var trackStreamFrameOffset = 0L
+
+    // Takes the extra delay out again that a network stall leaves behind.
+    private var catchUp: AudioCatchUp? = null
+    private var shortened = ShortArray(0)
+    private var trackFramesWritten = 0 // wraps around, like the playback head position
+    private var lastUnderruns = 0
 
     private fun createAudioTrack(channelConfig: Int, sampleRate: Int, bufferSize: Int, lowLatency: Boolean): AudioTrack {
         val attributesBuilder = AudioAttributes.Builder()
@@ -104,6 +111,10 @@ class AndroidAudioRenderer(
         // AudioTrack frame positions restart from zero whenever the track is
         // rebuilt. Keep them in the native IR stream's cumulative time origin.
         trackStreamFrameOffset = decodedStreamFramePosition
+        catchUp = AudioCatchUp(sampleRate, samplesPerFrame)
+        shortened = ShortArray(audioConfiguration.channelCount * samplesPerFrame)
+        trackFramesWritten = 0
+        lastUnderruns = 0
         val channelConfig: Int
         val bytesPerFrame: Int
 
@@ -334,7 +345,15 @@ class AndroidAudioRenderer(
 
         // Backlog shedding happens in the native decode callback before bass/haptic
         // analysis, so every PCM frame reaching this method must also reach AudioTrack.
-        val writtenSamples = currentTrack.write(audioData, 0, audioData.size)
+        // Catching up plays the same sound a little faster; the haptics clock moves with it.
+        val remove = framesToCatchUp(currentTrack)
+        val writtenSamples = if (remove > 0 && audioData.size <= shortened.size) {
+            trackStreamFrameOffset += remove
+            currentTrack.write(shortened, 0, AudioCatchUp.shorten(audioData, savedChannelCount, remove, shortened))
+        } else {
+            currentTrack.write(audioData, 0, audioData.size)
+        }
+        if (writtenSamples > 0 && savedChannelCount > 0) trackFramesWritten += writtenSamples / savedChannelCount
         if (writtenSamples > 0 && savedSampleRate > 0 && currentTrack.getTimestamp(audioTimestamp)) {
             onAudioPresentationClock(
                 trackStreamFrameOffset + audioTimestamp.framePosition,
@@ -343,6 +362,25 @@ class AndroidAudioRenderer(
             )
         }
         decodedStreamFramePosition += frameCount
+    }
+
+    /** How many frames to leave out of the next packet. */
+    private fun framesToCatchUp(currentTrack: AudioTrack): Int {
+        val catchUp = catchUp ?: return 0
+        if (savedSampleRate <= 0) return 0
+        val queuedFrames = max(trackFramesWritten - currentTrack.playbackHeadPosition, 0)
+        val dropout = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            val underruns = currentTrack.underrunCount
+            (underruns != lastUnderruns).also { lastUnderruns = underruns }
+        } else {
+            queuedFrames == 0
+        }
+        return catchUp.onPacket(MoonBridge.getPendingAudioDuration() + queuedFrames * 1000.0 / savedSampleRate, dropout)
+    }
+
+    private fun logCatchUp() {
+        catchUp?.let { LimeLog.info("Audio: ${it.dropouts} dropouts, caught up ${it.removedMs} ms, reserve ${it.reserveMs} ms") }
+        catchUp = null
     }
 
     override fun start() {
@@ -380,6 +418,7 @@ class AndroidAudioRenderer(
 
     override fun cleanup() {
         clearAudioPresentationClock()
+        logCatchUp()
         systemAudioHaptics.close()
         spatializer = null
         track?.let {
