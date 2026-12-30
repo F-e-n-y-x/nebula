@@ -48,6 +48,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.State
+import androidx.compose.runtime.SnapshotMutationPolicy
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -153,7 +157,11 @@ private class InputState {
 @Composable
 fun StreamScreen(container: AppContainer, nav: Navigator, hostId: String, gameId: String, mode: DisplayMode) {
     val vm = viewModel { StreamViewModel(container, hostId, gameId, mode) }
-    val state by vm.state.collectAsStateWithLifecycle()
+    // Statistics arrive every second. Only what shows them may read [statsNow]; everything else reads
+    // [state], which doesn't change while the stream stays live.
+    val streamState = vm.state.collectAsStateWithLifecycle()
+    val state by remember { derivedStateOf(SamePhase) { streamState.value } }
+    val statsNow = remember { derivedStateOf { (streamState.value as? StreamState.Live)?.stats } }
     val game by vm.game.collectAsStateWithLifecycle()
     val bitrate by vm.bitrateKbps.collectAsStateWithLifecycle()
     val bitrateNote by vm.bitrateNote.collectAsStateWithLifecycle()
@@ -189,11 +197,10 @@ fun StreamScreen(container: AppContainer, nav: Navigator, hostId: String, gameId
         val wifi = if (live) StreamWifiLock.acquire(ctx) else null
         onStopOrDispose { wifi?.release() }
     }
-    val stats = (state as? StreamState.Live)?.stats
     // A minute of stats for the graph layout.
     val history = remember { androidx.compose.runtime.mutableStateListOf<StreamStats>() }
-    LaunchedEffect(stats) {
-        stats?.let { history.add(it); if (history.size > STATS_HISTORY) history.removeAt(0) }
+    LaunchedEffect(Unit) {
+        snapshotFlow { statsNow.value }.collect { st -> st?.let { history.add(it); if (history.size > STATS_HISTORY) history.removeAt(0) } }
     }
     val ended = state is StreamState.Failed || state is StreamState.Ended
     var hint by remember { mutableStateOf(true) }
@@ -243,7 +250,7 @@ fun StreamScreen(container: AppContainer, nav: Navigator, hostId: String, gameId
     }
     LaunchedEffect(orientation) { activity.requestedOrientation = orientation }
     // "Maximum display brightness for HDR" while the host sends HDR.
-    val hdrNow = stats?.hdr == true
+    val hdrNow by remember { derivedStateOf { statsNow.value?.hdr == true } }
     DisposableEffect(hdrNow, ui.hdrMaxBrightness) {
         val w = activity.window
         val before = w.attributes.screenBrightness
@@ -479,8 +486,9 @@ fun StreamScreen(container: AppContainer, nav: Navigator, hostId: String, gameId
         val density = LocalDensity.current
         val cw = with(density) { maxWidth.toPx() }
         val ch = with(density) { maxHeight.toPx() }
-        val vw = stats?.width?.takeIf { it > 0 }?.toFloat() ?: cw
-        val vh = stats?.height?.takeIf { it > 0 }?.toFloat() ?: ch
+        val videoSize by remember { derivedStateOf { statsNow.value.let { (it?.width ?: 0) to (it?.height ?: 0) } } }
+        val vw = videoSize.first.takeIf { it > 0 }?.toFloat() ?: cw
+        val vh = videoSize.second.takeIf { it > 0 }?.toFloat() ?: ch
         // A rotation (portrait ↔ landscape video) starts unzoomed; the rect below then follows the new shape.
         LaunchedEffect(vh > vw) { zoom = 1f; panX = 0f; panY = 0f }
         // Virtual display already matches this screen: show it pixel for pixel unless told otherwise.
@@ -643,9 +651,11 @@ fun StreamScreen(container: AppContainer, nav: Navigator, hostId: String, gameId
         }
         val statsAtTop = ui.stats.enabled && ui.stats.position.row == 0
         if (overlaysOn && ui.mouseBar) MouseBar(remote, opacity = ui.overlayOpacity, onKeyboard = openKeyboard, onHide = { prefs.put(StreamUiPrefs.MOUSE_BAR_KEY, false) }, atTop = oscShown, topInset = if (statsAtTop) 60 + (ui.stats.metrics.size.coerceAtMost(8) * if (ui.stats.layout == io.github.f_e_n_y_x.nebula.settings.StatLayout.CARD) 18 else 0) else 12)
-        if (overlaysOn && ui.stats.enabled && stats != null) {
-            StatsOverlay(stats, history, ui.stats.copy(opacity = ui.overlayOpacity), draggable = !Nebula.form.isTv) { p ->
-                io.github.f_e_n_y_x.nebula.settings.StatsOverlaySettings.setPosition(prefs, p)
+        if (overlaysOn && ui.stats.enabled) {
+            WithStats(statsNow) { stats ->
+                if (stats != null) StatsOverlay(stats, history, ui.stats.copy(opacity = ui.overlayOpacity), draggable = !Nebula.form.isTv) { p ->
+                    io.github.f_e_n_y_x.nebula.settings.StatsOverlaySettings.setPosition(prefs, p)
+                }
             }
         }
         StreamMicIndicator(hostLink, visible = overlaysOn && !pcKeyboard, prefs = prefs)
@@ -762,6 +772,7 @@ fun StreamScreen(container: AppContainer, nav: Navigator, hostId: String, gameId
         SwitchingOverlay(switchState, switchNote, onNoteShown = vm::clearSwitchNote, modifier = Modifier.align(Alignment.TopCenter), rotatingTo = rotatingTo)
 
         AnimatedVisibility(menu && !ended, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
+            val stats = statsNow.value
             StreamMenu(
                 gameName = game?.name ?: "Stream",
                 mode = mode,
@@ -930,6 +941,15 @@ private val REMOTE_KEYS = setOf(
     KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
     KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_BACK,
 )
+
+/** Two live states are the same phase; only their statistics differ. */
+private object SamePhase : SnapshotMutationPolicy<StreamState> {
+    override fun equivalent(a: StreamState, b: StreamState) = a == b || (a is StreamState.Live && b is StreamState.Live)
+}
+
+/** Reads the statistics in a scope of its own, so a new second redraws [content] and nothing around it. */
+@Composable
+private fun WithStats(stats: State<StreamStats?>, content: @Composable (StreamStats?) -> Unit) = content(stats.value)
 
 /**
  * V+'s quick float ball: tap / double tap / long press run the actions chosen in Settings. Drag it
