@@ -256,6 +256,9 @@ class NvHTTP(
             .readTimeout(timeoutConfig.readTimeoutMs.toLong(), TimeUnit.MILLISECONDS)
             .connectTimeout(timeoutConfig.connectTimeoutMs.toLong(), TimeUnit.MILLISECONDS)
             .proxy(Proxy.NO_PROXY)
+            // A PC never redirects; following one would let any device on the network point us elsewhere.
+            .followRedirects(false)
+            .followSslRedirects(false)
             .build()
 
         httpClientShortConnectTimeout = httpClientLongConnectTimeout.newBuilder()
@@ -531,7 +534,7 @@ class NvHTTP(
     ): String {
         try {
             val resp = openHttpConnection(client, baseUrl, path, query, displayName, extraParams)
-            val respString = resp.string()
+            val respString = resp.text()
             resp.close()
 
             if (verbose && path != "serverinfo") {
@@ -566,7 +569,7 @@ class NvHTTP(
         val responseBody = response.body
 
         if (response.isSuccessful) {
-            val respString = responseBody.string()
+            val respString = responseBody.text()
             responseBody.close()
 
             if (verbose) {
@@ -742,9 +745,8 @@ class NvHTTP(
     }
 
     @Throws(IOException::class, InterruptedException::class)
-    fun getBoxArt(app: NvApp): InputStream {
-        val resp = openHttpConnection(httpClientLongConnectTimeout, getHttpsUrl(true), "appasset", "appid=${app.appId}&AssetType=2&AssetIdx=0")
-        return resp.byteStream()
+    fun getBoxArt(app: NvApp): ResponseBody {
+        return openHttpConnection(httpClientLongConnectTimeout, getHttpsUrl(true), "appasset", "appid=${app.appId}&AssetType=2&AssetIdx=0")
     }
 
     /**
@@ -1632,3 +1634,14 @@ data class ClipboardBlobUploadResult(
     val size: Long,
 )
 
+/** Replies from a PC are far smaller; anything longer is a broken or hostile one and must not fill the memory. */
+internal const val MAX_TEXT_BYTES = 8L * 1024 * 1024
+internal const val MAX_PICTURE_BYTES = 32L * 1024 * 1024
+
+/** The whole body, or an [IOException] when it is longer than [max] bytes. */
+internal fun ResponseBody.bytes(max: Long): ByteArray {
+    if (source().request(max + 1)) throw IOException("The PC's reply is too long")
+    return source().readByteArray()
+}
+
+internal fun ResponseBody.text(max: Long = MAX_TEXT_BYTES): String = bytes(max).decodeToString()
