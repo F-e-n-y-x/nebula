@@ -18,8 +18,8 @@ import com.limelight.LimeLog
  * cushion 由构造方注入而非写死，因为其安全下限取决于下游是否有 vsync snap 兜底：
  *  - 直渲染路径（MAX_SMOOTHNESS/CAP_FPS，无 snap）：一帧迟到即可见 hitch，需较大 cushion
  *    （[cushionMul]=3.0、[cushionFloorNs]=1ms），覆盖整个抖动分布。
- *  - PRECISE_SYNC 路径（有 vsync snap）：snap 向上取整自带 ~0.5 vsync 隐性余量，迟到帧只落到
- *    下一个 vsync 槽（= 正常帧行为），故 cushion 可低至 0.5×MAD floor0（延迟增量 +1~3ms）。
+ *  - PRECISE_SYNC (snaps to a refresh, see [VsyncGrid]): 4 × MAD keeps uneven frames near or below
+ *    1 % for a few ms of delay (measured in PacingTest); 0.5 × MAD when "Extra smoothness" is off.
  *
  * @param cushionMul    自适应 cushion = cushionMul × 抖动估计(MAD)。
  * @param cushionFloorNs cushion 下限（纳秒）；上限恒为一帧间隔。
@@ -52,8 +52,7 @@ class HostCadenceClock(
      * @param frameIntervalNs  一帧标称间隔（纳秒），用于 cushion 上限与抖动初值；调用方按显示刷新率给出。
      * @return 本地单调钟(nanoTime 基准)的目标呈现时刻(纳秒)；可能早于当前时刻。
      */
-    fun presentTimeNs(hostPtsUs: Long, frameIntervalNs: Long): Long {
-        val nowNs = System.nanoTime()
+    fun presentTimeNs(hostPtsUs: Long, frameIntervalNs: Long, nowNs: Long = System.nanoTime()): Long {
         val hostNs = hostPtsUs * 1000L
         val instOffset = nowNs - hostNs
 
