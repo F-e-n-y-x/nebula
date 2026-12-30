@@ -22,7 +22,7 @@ def hasSigning = keystorePath != null && new File(keystorePath).exists()
 
 android {
     namespace 'io.github.f_e_n_y_x.nebula'
-    compileSdk 36
+    compileSdk 37
 
     defaultConfig {
         applicationId "io.github.f_e_n_y_x.nebula"
@@ -62,6 +62,9 @@ android {
             }
         }
     }
+
+    // The three Bouncy Castle libraries each bring the same license text.
+    packaging { resources { pickFirsts += "META-INF/LICENSE.md" } }
 
     buildFeatures {
         compose = true
