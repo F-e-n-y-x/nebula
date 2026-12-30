@@ -232,8 +232,7 @@ class MediaCodecDecoderRenderer(
     private val useHostCadencePacing = false
     // host PTS 仅由异步输出回调消费；直渲染档或 PRECISE_SYNC 两步呈现激活时维护旁路映射。
     private val needsHostPtsMapping: Boolean
-        get() = asyncModeEnabled &&
-            (useHostCadencePacing || framePacingController.isHostCadencePreciseSyncActive())
+        get() = (asyncModeEnabled && useHostCadencePacing) || framePacingController.needsHostPts()
     // 直渲染档(MAX_SMOOTHNESS/CAP_FPS)无 vsync snap 兜底：一帧迟到即可见 hitch，故用较大 cushion
     // (3×MAD, floor 1ms)覆盖抖动分布。PRECISE_SYNC 路径(有 snap)将另建低 cushion 实例。
     private val hostCadenceClock =
@@ -1746,7 +1745,12 @@ class MediaCodecDecoderRenderer(
                                 frameIntervalTracker.recordFrame()
                             } else {
                                 // Buffered modes: deliver to frame pacing controller
-                                framePacingController.offerOutputBuffer(lastIndex)
+                                val hostPtsUs = if (needsHostPtsMapping) {
+                                    frameTimestampTracker.takeHostPresentationTime(presentationTimeUs, -1L)
+                                } else {
+                                    -1L
+                                }
+                                framePacingController.offerOutputBuffer(lastIndex, hostPtsUs)
                             }
 
                             // Add delta time to the totals (excluding probable outliers)
@@ -2527,36 +2531,6 @@ class MediaCodecDecoderRenderer(
             return 0
         }
         return (globalVideoStats.decoderTimeMs / globalVideoStats.totalFramesReceived).toInt()
-    }
-
-    @SuppressLint("DefaultLocale")
-    fun getSurfaceFlingerStats(): String? {
-        if (prefs.framePacing != PreferenceConfiguration.FRAME_PACING_PRECISE_SYNC) {
-            return null
-        }
-
-        if (globalVideoStats.totalFramesReceived == 0) {
-            return null
-        }
-
-        // 计算跳帧率
-        // surfaceFlingerSkippedFrames: Surface Flinger线程因缓冲区为空而跳过的帧
-        // 总跳帧 = SF线程跳帧 + 网络丢帧
-        val totalFramesExpected = framePacingController.getSurfaceFlingerFrameCount() +
-            framePacingController.getSurfaceFlingerSkippedFrames()
-        var skipRate = 0f
-
-        if (totalFramesExpected > 0) {
-            skipRate = framePacingController.getSurfaceFlingerSkippedFrames().toFloat() /
-                totalFramesExpected * 100f
-        }
-
-        return String.format(
-            "[精确同步: %d渲染/%d接收, 跳帧率: %.1f%%]",
-            globalVideoStats.totalFramesRendered,
-            globalVideoStats.totalFramesReceived,
-            skipRate
-        )
     }
 
     // Calculate decoder time using the enqueue time we recorded
