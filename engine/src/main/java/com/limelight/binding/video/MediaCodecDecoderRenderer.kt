@@ -88,7 +88,7 @@ class MediaCodecDecoderRenderer(
     private val spsBuffers = ArrayList<ByteArray>()
     private val ppsBuffers = ArrayList<ByteArray>()
     private var submittedCsd = false
-    private var currentHdrMetadata: ByteArray? = null
+    @Volatile private var currentHdrMetadata: ByteArray? = null
     private var hdrDataSpace = 0 // Configured DataSpace for HDR content, re-applied after format changes
 
     private var nextInputBufferIndex = -1
@@ -855,9 +855,10 @@ class MediaCodecDecoderRenderer(
 
         // Set HDR metadata if present
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            if (currentHdrMetadata != null) {
+            val metadata = currentHdrMetadata // one look: the control thread may clear it at any moment
+            if (metadata != null) {
                 val hdrStaticInfo = ByteBuffer.allocate(25).order(ByteOrder.LITTLE_ENDIAN)
-                val hdrMetadata = ByteBuffer.wrap(currentHdrMetadata!!).order(ByteOrder.LITTLE_ENDIAN)
+                val hdrMetadata = ByteBuffer.wrap(metadata).order(ByteOrder.LITTLE_ENDIAN)
 
                 // Create a HDMI Dynamic Range and Mastering InfoFrame as defined by CTA-861.3
                 hdrStaticInfo.put(0.toByte()) // Metadata type
