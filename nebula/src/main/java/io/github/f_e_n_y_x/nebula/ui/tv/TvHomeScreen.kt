@@ -35,9 +35,11 @@ import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -143,7 +145,8 @@ fun TvHomeScreen(container: AppContainer, nav: Navigator, hostId: String, home: 
     val ui by vm.ui.collectAsStateWithLifecycle()
     if (!ui.loading && ui.games.isEmpty()) return EmptyLibrary(ui.host, nav)
     // Play wakes a sleeping PC first (the wake overlay is drawn by LibraryScreen).
-    val play: (Game, DisplayMode?) -> Unit = { g, m -> home.play(g, m ?: ui.focusedMode.takeIf { g.id == ui.focused?.id }) }
+    val latest by rememberUpdatedState(ui)
+    val play: (Game, DisplayMode?) -> Unit = { g, m -> home.play(g, m ?: latest.focusedMode.takeIf { g.id == latest.focused?.id }) }
     val details: (Game) -> Unit = { g -> nav.push(Route.Details(hostId, g.id)) }
     val openHost: (Host) -> Unit = { h ->
         when {
@@ -176,7 +179,13 @@ fun TvHomeScreen(container: AppContainer, nav: Navigator, hostId: String, home: 
             Column(Modifier.fillMaxSize().padding(top = 24.dp, bottom = 14.dp)) {
                 TvHeader(ui.host, onHosts = { nav.top(Route.Hosts) }, onSettings = { nav.top(Route.Settings()) })
                 ui.focused?.let { TvHero(ui, it, onPlay = { play(it, null) }, onDetails = { details(it) }, onToggleFavourite = { vm.toggleFavourite(it) }) }
-                TvRows(ui, Modifier.weight(1f), vm::focus, play, details, vm::toggleFavourite, openHost, addHost = { nav.top(Route.Hosts) }, nowPlaying = home.nowPlaying)
+                // The rows get only what they show, not the focused game: a step along a row must not rebuild every card.
+                val rows = remember(ui.continueItems, ui.favourites, ui.recentlyPlayed, ui.allGames, ui.hosts) { ui.rows() }
+                val pins = remember(ui.favouriteIds) { ui.favouriteIds }
+                TvRows(
+                    rows, pins, ui.host?.id, ui.loading, Modifier.weight(1f), { vm.focus(it) }, play, details, { vm.toggleFavourite(it) },
+                    openHost, addHost = { nav.top(Route.Hosts) }, nowPlaying = home.nowPlaying,
+                )
                 Row(Modifier.padding(horizontal = 48.dp).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
                     TvKeyHint("A", "Play")
                     TvKeyHint("Y", "Details")
@@ -259,7 +268,10 @@ private fun TvHero(ui: HomeUi, g: Game, onPlay: () -> Unit, onDetails: () -> Uni
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun TvRows(
-    ui: HomeUi,
+    rows: List<TvRow>,
+    favouriteIds: Set<String>,
+    hostId: String?,
+    loading: Boolean,
     modifier: Modifier,
     onFocusGame: (Game) -> Unit,
     play: (Game, DisplayMode?) -> Unit,
@@ -269,13 +281,13 @@ private fun TvRows(
     addHost: () -> Unit,
     nowPlaying: @Composable (Modifier, Boolean) -> Unit,
 ) {
-    val rows = ui.rows()
     // "row/item" of the last focused card; restored when the user comes back to the home.
     var focusKey by rememberSaveable { mutableStateOf<String?>(null) }
     val restore = remember { FocusRequester() }
-    val target = focusKey ?: rows.firstNotNullOfOrNull { it.firstKey() }
-    LaunchedEffect(ui.loading) {
-        if (ui.loading) return@LaunchedEffect
+    val firstKey = rows.firstNotNullOfOrNull { it.firstKey() }
+    val target = remember(firstKey) { { focusKey ?: firstKey } } // read by each card, so a step changes two of them
+    LaunchedEffect(loading) {
+        if (loading) return@LaunchedEffect
         delay(60) // let the rows lay out first
         runCatching { restore.requestFocus() }
     }
@@ -311,7 +323,7 @@ private fun TvRows(
                                 is TvRow.Games -> items(row.games, key = { it.id }) { g ->
                                     val k = "${row.key}/${g.id}"
                                     var menu by remember { mutableStateOf(false) }
-                                    val fav = g.id in ui.favouriteIds
+                                    val fav = g.id in favouriteIds
                                     val cardFocus = rememberMenuFocus(menu)
                                     Box {
                                         PosterTvCard(
@@ -326,7 +338,7 @@ private fun TvRows(
                                 is TvRow.Hosts -> {
                                     items(row.hosts, key = { it.id }) { h ->
                                         val k = "${row.key}/${h.id}"
-                                        HostTvCard(h, current = h.id == ui.host?.id, Modifier.trackFocus(k, target, restore) { focusKey = k }, onClick = { openHost(h) })
+                                        HostTvCard(h, current = h.id == hostId, Modifier.trackFocus(k, target, restore) { focusKey = k }, onClick = { openHost(h) })
                                     }
                                     item(key = "+add") {
                                         val k = "${row.key}/+add"
@@ -343,8 +355,11 @@ private fun TvRows(
 }
 
 /** Attaches the restore requester to the card that should get focus back, and reports focus. */
-private fun Modifier.trackFocus(key: String, target: String?, restore: FocusRequester, onFocused: () -> Unit): Modifier =
-    then(if (key == target) Modifier.focusRequester(restore) else Modifier).onFocusChanged { if (it.isFocused) onFocused() }
+@Composable
+private fun Modifier.trackFocus(key: String, target: () -> String?, restore: FocusRequester, onFocused: () -> Unit): Modifier {
+    val isTarget by remember(key, target) { derivedStateOf { target() == key } }
+    return then(if (isTarget) Modifier.focusRequester(restore) else Modifier).onFocusChanged { if (it.isFocused) onFocused() }
+}
 
 private val cardShape = RoundedCornerShape(12.dp)
 
