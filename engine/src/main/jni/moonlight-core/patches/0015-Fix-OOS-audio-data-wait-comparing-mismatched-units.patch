@@ -1,0 +1,22 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cameron Gutman <aicommander@gmail.com>
+Date: Sun, 27 Dec 2026 19:02:19 -0600
+Subject: [PATCH] Fix OOS audio data wait comparing mismatched units
+
+(cherry picked from commit 44e770af3c04c440bca21856785bde3e936bf163, adapted to this version)
+---
+ src/RtpAudioQueue.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/RtpAudioQueue.c b/src/RtpAudioQueue.c
+--- a/src/RtpAudioQueue.c
++++ b/src/RtpAudioQueue.c
+@@ -544,7 +544,7 @@
+     // At this point, we know we've got a second FEC block queued up waiting on the first one to complete.
+     // If we've never seen OOS data from this host, we'll assume the first one is lost and skip forward.
+     // If we have seen OOS data, we'll wait for a little while longer to see if OOS packets arrive before giving up.
+-    if (!queue->receivedOosData || PltGetMicroseconds() - queue->blockHead->queueTimeUs > (uint64_t)(AudioPacketDuration * RTPA_DATA_SHARDS) + (RTPQ_OOS_WAIT_TIME_MS * 1000)) {
++    if (!queue->receivedOosData || PltGetMicroseconds() - queue->blockHead->queueTimeUs > (uint64_t)((AudioPacketDuration * RTPA_DATA_SHARDS) + RTPQ_OOS_WAIT_TIME_MS) * 1000) {
+         LC_ASSERT(!isBefore16(queue->nextRtpSequenceNumber, queue->blockHead->fecHeader.baseSequenceNumber));
+ 
+         queue->stats.packetCountFecFailed++;
