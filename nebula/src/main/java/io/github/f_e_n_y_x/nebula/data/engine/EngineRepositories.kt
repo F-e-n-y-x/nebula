@@ -609,6 +609,7 @@ class EngineStreamRepository(
     override val isActive: Boolean get() = run != null
 
     override fun stop(quitApp: Boolean) {
+        if (run?.stopConnecting(quitApp) == true) return
         val s = session ?: return
         // The user ended it: a reconnect or a resolution change never locks the PC.
         val lock = legacy.prefs.getBoolean("checkbox_lock_screen_after_disconnect", false)
@@ -691,6 +692,8 @@ class EngineStreamRepository(
         /** The network dropped the stream: resume the game on a new connection, or end with [why]. Main thread. */
         private fun recover(why: String?) {
             android.util.Log.i("Nebula", "Connection lost; reconnecting")
+            // The PC's "stop" can't arrive anymore, and motors are held for a minute.
+            feedback.stopRumble()
             recovery = out.launch(Dispatchers.Main.immediate) {
                 val back = io.github.f_e_n_y_x.nebula.domain.Reconnect.run(onTry = { out.trySend(StreamState.Reconnecting(it)) }) {
                     // The device may be on another network now, where another address of the PC works.
@@ -701,6 +704,23 @@ class EngineStreamRepository(
                 out.trySend(StreamState.Ended(why))
                 out.channel.close()
             }
+        }
+
+        /**
+         * The user ended the stream while it was between two connections (reconnecting, or changing its
+         * resolution): give up on the next one. False when a connection is simply running. Main thread.
+         */
+        fun stopConnecting(quitApp: Boolean): Boolean {
+            val s = session
+            if (s != null && pending == null && recovery?.isActive != true) return false
+            if (quitApp) {
+                if (s != null) s.quit() else kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch { runCatching { engine.quitApp(game.hostId) } }
+            }
+            recovery?.cancel()
+            statsJob?.cancel()
+            out.trySend(StreamState.Ended(null))
+            out.channel.close()  // the flow's cleanup disconnects what is half open
+            return true
         }
 
         /** Starts a session for [req] and makes it current. Main thread. */
@@ -789,6 +809,7 @@ class EngineStreamRepository(
                     // Retire it first: its "ended" callback must not end the flow.
                     session = null
                     statsJob?.cancel()
+                    feedback.stopRumble()
                 }
             }
             if (old != null) {
@@ -801,22 +822,28 @@ class EngineStreamRepository(
             val req = request.copy(width = mode.width, height = mode.height, fps = mode.fps, resumeOnly = true)
             val result = CompletableDeferred<Result<Unit>>()
             pending = result
+            var opened: StreamSession? = null
             try {
                 withContext(Dispatchers.Main.immediate) {
-                    runCatching { open(req) }.onFailure { result.complete(Result.failure(it)) }
+                    // The stream was left, or replaced by another one, while the old connection stopped.
+                    if (run !== this@Run) result.complete(Result.failure(IllegalStateException("The stream ended.")))
+                    else runCatching { opened = open(req) }.onFailure { result.complete(Result.failure(it)) }
                 }
                 val r = result.await()
                 if (r.isSuccess) {
                     request = req
                 } else {
                     // Tear the failed attempt down completely before a rollback starts the next one.
-                    val failed = withContext(Dispatchers.Main.immediate) { session.also { session = null } }
+                    val failed = withContext(Dispatchers.Main.immediate) { opened?.also { if (session === it) session = null } }
                     if (failed != null) stopAndWait(failed)
                 }
                 return r
             } catch (e: kotlinx.coroutines.CancellationException) {
                 // Timed out or the screen went away: don't leave a half-open connection behind.
-                withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main.immediate) { session?.disconnect(); session = null }
+                // Only this one: a newer stream may be current by now.
+                withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main.immediate) {
+                    opened?.let { if (session === it) session = null; it.disconnect() }
+                }
                 throw e
             } finally {
                 pending = null

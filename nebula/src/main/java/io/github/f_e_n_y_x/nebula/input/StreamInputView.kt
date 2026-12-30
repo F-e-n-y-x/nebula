@@ -58,7 +58,8 @@ class MouseInput(
                 // A captured touchpad reports every touching finger that way, so there only a short tap is a click.
                 val pad = captured && e.isFromSource(InputDevice.SOURCE_TOUCHPAD)
                 val state = when {
-                    e.buttonState != 0 -> e.buttonState
+                    // A pressed button is the click, so lifting the finger afterwards isn't a second one.
+                    e.buttonState != 0 -> { if (pad) padMoved = Float.MAX_VALUE; e.buttonState }
                     pad -> { tap(o, e); 0 }
                     e.actionMasked == MotionEvent.ACTION_DOWN || (e.actionMasked == MotionEvent.ACTION_MOVE && pressedBare) -> MotionEvent.BUTTON_PRIMARY
                     else -> 0

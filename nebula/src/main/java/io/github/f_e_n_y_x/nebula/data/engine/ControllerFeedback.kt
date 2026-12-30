@@ -120,11 +120,16 @@ class ControllerFeedback(
         }.onFailure { Log.w(TAG, "Light bar update failed: ${it.message}") }
     }
 
+    /** Stops the game's rumble, e.g. when the connection drops; the next connection starts it again. */
+    fun stopRumble() {
+        game.keys.toList().forEach { c -> game[c] = Motors(); apply(c) }
+        game.clear()
+    }
+
     /** Stops every motor and closes light sessions; call when the stream ends. */
     @SuppressLint("NewApi")
     fun release() {
-        game.keys.toList().forEach { c -> game[c] = Motors(); apply(c) }
-        game.clear()
+        stopRumble()
         audio = 0f to 0f
         deviceVibrator?.cancel()
         setDeviceOwner(-1)
