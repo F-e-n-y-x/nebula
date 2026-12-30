@@ -24,7 +24,7 @@ def enableX86TestAbi = (project.findProperty("enableX86TestAbi") ?: "false").toS
 
 android {
     namespace 'io.github.fenyx.nebula.engine'
-    compileSdk 36
+    compileSdk 37
     ndkVersion "28.2.13676358"
 
     defaultConfig {
