@@ -24,7 +24,7 @@ def enableX86TestAbi = (project.findProperty("enableX86TestAbi") ?: "false").toS
 
 android {
     namespace 'io.github.fenyx.nebula.engine'
-    compileSdk 37
+    compileSdk { version = release(37) { minorApiLevel = 1 } }
     ndkVersion "28.2.13676358"
 
     defaultConfig {
@@ -62,13 +62,14 @@ android {
         sourceCompatibility JavaVersion.VERSION_11
         targetCompatibility JavaVersion.VERSION_11
     }
-    kotlinOptions {
-        jvmTarget = '11'
-    }
 
     testOptions {
         unitTests.returnDefaultValues = true
     }
+}
+
+kotlin {
+    compilerOptions { jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_11 }
 }
 
 dependencies {

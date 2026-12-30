@@ -22,7 +22,7 @@ def hasSigning = keystorePath != null && new File(keystorePath).exists()
 
 android {
     namespace 'io.github.f_e_n_y_x.nebula'
-    compileSdk 37
+    compileSdk { version = release(37) { minorApiLevel = 1 } }
 
     defaultConfig {
         applicationId "io.github.f_e_n_y_x.nebula"
@@ -77,15 +77,16 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = '17'
-    }
 
     testOptions {
         unitTests {
             includeAndroidResources = true
         }
     }
+}
+
+kotlin {
+    compilerOptions { jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17 }
 }
 
 dependencies {
