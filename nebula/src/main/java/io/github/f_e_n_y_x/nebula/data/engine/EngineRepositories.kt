@@ -662,6 +662,7 @@ class EngineStreamRepository(
         suspend fun end() {
             val s = withContext(Dispatchers.Main.immediate) {
                 statsJob?.cancel()
+                recovery?.cancel()
                 // Retire it first, so its "ended" callback is ignored.
                 session.also { session = null }
             }
@@ -683,6 +684,25 @@ class EngineStreamRepository(
         @Volatile
         private var pending: CompletableDeferred<Result<Unit>>? = null
 
+        /** When the current connection came up; 0 before the first one. */
+        private var liveSinceMs = 0L
+        private var recovery: Job? = null
+
+        /** The network dropped the stream: resume the game on a new connection, or end with [why]. Main thread. */
+        private fun recover(why: String?) {
+            android.util.Log.i("Nebula", "Connection lost; reconnecting")
+            recovery = out.launch(Dispatchers.Main.immediate) {
+                val back = io.github.f_e_n_y_x.nebula.domain.Reconnect.run(onTry = { out.trySend(StreamState.Reconnecting(it)) }) {
+                    // The device may be on another network now, where another address of the PC works.
+                    engine.refresh(game.hostId)
+                    switchTo(VideoMode(request.width, request.height, request.fps))
+                }
+                if (back) return@launch
+                out.trySend(StreamState.Ended(why))
+                out.channel.close()
+            }
+        }
+
         /** Starts a session for [req] and makes it current. Main thread. */
         fun open(req: StreamRequest): StreamSession {
             var mine: StreamSession? = null
@@ -698,6 +718,7 @@ class EngineStreamRepository(
                 override fun onConnected() {
                     val s = mine ?: return
                     if (!isMine()) return
+                    liveSinceMs = android.os.SystemClock.elapsedRealtime()
                     statsJob?.cancel()
                     statsJob = out.launch {
                         combine(s.stats, s.framegen, s.upscaling) { st, fg, up -> st.toDomain().copy(post = io.github.f_e_n_y_x.nebula.framegen.postProcessStats(fg, up)) }
@@ -738,6 +759,13 @@ class EngineStreamRepository(
                     val p = pending
                     if (p != null) {
                         p.complete(Result.failure(IllegalStateException(why ?: "The PC ended the connection.")))
+                        return
+                    }
+                    val liveMs = if (liveSinceMs == 0L) 0 else android.os.SystemClock.elapsedRealtime() - liveSinceMs
+                    if (reason == StreamEndReason.DISCONNECTED && io.github.f_e_n_y_x.nebula.domain.Reconnect.worthIt(errorCode, liveMs) &&
+                        surface.holder.surface?.isValid == true
+                    ) {
+                        recover(why)
                         return
                     }
                     out.trySend(if (reason == StreamEndReason.ERROR) StreamState.Failed(why!!) else StreamState.Ended(why))

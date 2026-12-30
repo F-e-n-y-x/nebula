@@ -195,6 +195,8 @@ sealed interface PairingState {
 sealed interface StreamState {
     data object Starting : StreamState
     data class Live(val stats: StreamStats) : StreamState
+    /** The network dropped a live stream; Nebula resumes it, [attempt] counts from 1. Live or Ended follows. */
+    data class Reconnecting(val attempt: Int) : StreamState
     data class Ended(val reason: String?) : StreamState
     data class Failed(val reason: String) : StreamState
 }

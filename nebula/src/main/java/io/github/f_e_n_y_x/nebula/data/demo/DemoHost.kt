@@ -387,6 +387,10 @@ class DemoHost(private val context: Context) {
             this@DemoHost.link.value = StreamLink(micEnabled = true, micSupported = true, clipboard = ClipboardMode.SYNCING)
             var t = 0
             while (true) {
+                if (dropNextStream && t == 5) {
+                    dropNextStream = false
+                    repeat(2) { emit(StreamState.Reconnecting(it + 1)); delay(4_000) }
+                }
                 if (!paused.value) {
                     val m = demoMode.value ?: break
                     emit(
@@ -506,6 +510,8 @@ class DemoHost(private val context: Context) {
         const val HOST_ID = "demo-atom"
         /** Debug QA (`--es start streamfail`): the next demo stream fails with this host message. */
         @Volatile var failNextStream: String? = null
+        /** The next demo stream loses its connection for a moment after 5 s. */
+        @Volatile var dropNextStream = false
         private const val WAKE_DELAY_MS = 7_000L
     }
 }
